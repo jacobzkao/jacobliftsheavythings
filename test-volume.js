@@ -95,37 +95,52 @@ const overallGroups = progress.progressGroups([
   { date: '2026-01-05T12:00:00Z', exercises: [{ name: 'Bench', sets: [{ w: 75, r: 8 }] }, { name: 'Row', sets: [{ w: 100, r: 8 }] }, { name: 'Pull-ups', sets: [{ r: 8 }] }] },
   { date: '2026-01-12T12:00:00Z', exercises: [{ name: 'bench', sets: [{ w: 80, r: 5 }] }, { name: 'Row', sets: [{ w: 110, r: 5 }] }, { name: 'Pull-ups', sets: [{ r: 9 }] }] }
 ]);
-assert.equal(overallGroups.length, 3, 'same exercise names combine across days and casing');
+assert.equal(overallGroups.length, 3, 'legacy sessions without a day still group by normalized name');
 const overall = progress.overallProgress(overallGroups);
 assert.equal(overall.exercises, 2, 'reps-only exercises are excluded from the overall weight index');
 assert.equal(overall.points[0].value, 100, 'overall index begins at 100');
 assert.equal(Math.round(overall.points[1].value * 100) / 100, 108.33, 'overall index averages normalized exercise weight changes');
+
+const dayGroups = progress.progressGroups([
+  { day: 'A', date: '2026-01-05T12:00:00Z', exercises: [{ name: 'Bench', sets: [{ w: 100, r: 8 }, { w: 95, r: 8 }] }] },
+  { day: 'B', date: '2026-01-06T12:00:00Z', exercises: [{ name: 'Bench', sets: [{ w: 60, r: 8 }, {}] }] },
+  { day: 'A', date: '2026-01-12T12:00:00Z', exercises: [{ name: 'bench', sets: [{ w: 110, r: 8 }, {}] }] }
+]);
+assert.equal(dayGroups.length, 2, 'same exercise on different program days gets separate progress');
+const dayA = progress.exerciseProgress(dayGroups.find(group => group.day === 'A'));
+const dayB = progress.exerciseProgress(dayGroups.find(group => group.day === 'B'));
+assert.equal(dayA.points[1].sets[1].value, 95, 'missing sets carry forward from the same day');
+assert.deepEqual(dayB.points.map(point => [point.average, point.sets[1]]), [[60, null]], 'sets never carry over from another day');
+assert.equal(progress.overallProgress(dayGroups).points[0].value, 100, 'each program day has its own baseline');
 
 const edgeGroups = progress.progressGroups([
   { date: 'bad date', exercises: [{ name: 'Ignored', sets: [{ w: 50, r: 5 }] }] },
   { date: '2026-01-05T12:00:00Z', exercises: [{ name: 'Legacy', sets: [{ w: '50', r: '8' }, { w: 'nope', r: '7' }] }, { name: 'Renamed', sets: [] }] },
   { date: '2026-01-12T12:00:00Z', exercises: [{ name: 'Legacy', sets: [{ w: '', r: '' }, { w: '', r: '' }] }, { name: 'Different name', sets: [{ w: 60, r: 6 }] }] }
 ]);
-const legacy = progress.exerciseProgress(edgeGroups.find(group => group.key === 'legacy'));
+const legacy = progress.exerciseProgress(edgeGroups.find(group => group.name === 'Legacy'));
 assert.equal(legacy.points.length, 1, 'fully blank and invalid sessions do not fabricate progress points');
 assert.equal(legacy.points[0].sets.length, 2, 'legacy compact arrays remain readable as contiguous set positions');
-assert.notEqual(edgeGroups.find(group => group.key === 'renamed'), edgeGroups.find(group => group.key === 'different name'), 'renamed exercises remain separate trends');
+assert.notEqual(edgeGroups.find(group => group.name === 'Renamed'), edgeGroups.find(group => group.name === 'Different name'), 'renamed exercises remain separate trends');
 
 assert.match(source, /sets:d\[i\]\.map\(/, 'future sessions preserve blank set positions');
 assert.match(source, /\(exercise\.sets\|\|\[\]\)\.some\(setComplete\) \|\| exercise\.note/, 'prior notes are available even when an older exercise has blank sets');
 assert.match(source, /id="sheetNote"/, 'active exercises can be given notes');
 assert.match(source, /previous-note/, 'the active exercise shows its prior note');
 assert.match(source, /data-log-note/, 'historical exercise notes remain editable');
-const lastTime = new Function(`var activeWorkout={id:3,date:'2026-01-20T12:00:00Z'};
+const lastTime = new Function(`var activeWorkout={id:3,day:'A',date:'2026-01-20T12:00:00Z'};
   function loadSessions(){ return [
-    {id:1,date:'2026-01-05T12:00:00Z',exercises:[{name:'Bench',sets:[{w:'100'}],note:'first cue'}]},
-    {id:3,date:'2026-01-20T12:00:00Z',exercises:[{name:'Bench',sets:[{w:'110'}],note:'current cue'}]},
-    {id:2,date:'2026-01-12T12:00:00Z',exercises:[{name:'Bench',sets:[{}],note:'latest cue'}]}
+    {id:1,day:'A',date:'2026-01-05T12:00:00Z',exercises:[{name:'Bench',sets:[{w:'100'}],note:'first cue'}]},
+    {id:3,day:'A',date:'2026-01-20T12:00:00Z',exercises:[{name:'Bench',sets:[{w:'110'}],note:'current cue'}]},
+    {id:2,day:'A',date:'2026-01-12T12:00:00Z',exercises:[{name:'Bench',sets:[{}],note:'latest cue'}]},
+    {id:4,day:'B',date:'2026-01-19T12:00:00Z',exercises:[{name:'Bench',sets:[{w:'65'}],note:'day B cue'}]}
   ]; }
   function setComplete(set){ return !!(set && (set.w || set.r)); }
-  ${source.match(/function lastTime\(name\)\{[\s\S]*?\n  \}/)[0]}
+  ${source.match(/function lastTime\(day, name\)\{[\s\S]*?\n  \}/)[0]}
   return lastTime;`)();
-assert.deepEqual(lastTime('Bench').note, 'latest cue', 'previous notes use the latest earlier session and exclude the active workout');
+assert.equal(lastTime('A', 'Bench').note, 'latest cue', 'previous notes use the latest earlier session on the same day');
+assert.deepEqual(lastTime('B', 'Bench').sets, [{w:'65'}], 'prior sets use the selected program day');
+assert.equal(lastTime('C', 'Bench'), null, 'no prior entry is shown for an unlogged day');
 assert.match(source, /id="progressPreviewChart"/, 'home page includes a progress preview');
 assert.match(source, /id="progressPage"/, 'app includes a full-screen progress view');
 

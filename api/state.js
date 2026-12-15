@@ -9,6 +9,9 @@ function validWeightEntry(entry) {
 function validState(state) {
   return Boolean(!!state && typeof state === 'object'
     && state.program && Object.keys(state.program).length > 0 && Object.values(state.program).every(Array.isArray)
+    && (state.dayNames === undefined || (state.dayNames && typeof state.dayNames === 'object' && !Array.isArray(state.dayNames)
+      && Object.entries(state.dayNames).every(([day, name]) => Object.hasOwn(state.program, day) && Array.isArray(state.program[day])
+        && typeof name === 'string' && name.trim() !== '')))
     && (state.nextDay === undefined || (typeof state.nextDay === 'string' && Array.isArray(state.program[state.nextDay])))
     && Array.isArray(state.sessions)
     && (state.weights === undefined || (Array.isArray(state.weights) && state.weights.every(validWeightEntry)))

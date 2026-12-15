@@ -119,11 +119,11 @@
   .week-lab{ font-size:13px; color:var(--muted); letter-spacing:0.02em; }
 
   /* day tabs */
-  .tabs{ display:flex; gap:22px; margin:0 2px 16px; }
+  .tabs{ display:flex; flex-wrap:wrap; gap:6px 22px; margin:0 2px 16px; }
   .tab{
     background:none; border:none; padding:6px 0 8px; cursor:pointer; position:relative;
     font-family:'Jost',sans-serif; font-weight:300; font-size:15px; letter-spacing:0.12em;
-    text-transform:lowercase; color:var(--muted);
+    overflow-wrap:anywhere; color:var(--muted);
   }
   .tab.active{ color:var(--ink); font-weight:400; }
   .tab.active::after{
@@ -361,6 +361,7 @@
   }
   .ed-foot{ text-align:center; margin:18px 0 22px; }
   .ed-timer{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; font-size:12px; color:var(--muted); }
+  .ed-timer[hidden]{ display:none; }
   .ed-timer input{ width:42px; background:none; color:var(--ink); border:0; border-bottom:1.4px solid var(--line); padding:4px 1px; font:inherit; text-align:center; }
   .ed-timer input:focus{ outline:none; border-bottom-color:var(--ink); }
   .muscle-pick{ margin-top:9px; font-size:12px; }
@@ -447,6 +448,7 @@
   <section class="app-view" id="settingsView" hidden>
     <div class="settings-list">
       <button type="button" class="sketch settings-row" id="openEdit"><span>edit program</span><span aria-hidden="true">&#9998;</span></button>
+      <label class="sketch settings-row"><span>rest timer</span><input type="checkbox" role="switch" id="restTimerToggle" checked></label>
       <div class="sketch settings-row"><span>appearance</span><button class="icon-btn" id="themeToggle" aria-label="Toggle dark mode">&#9789;</button></div>
     </div>
   </section>
@@ -518,8 +520,9 @@
       <button class="icon-btn" id="closeEdit" aria-label="Close editor">&times;</button>
     </div>
     <div class="tabs" id="edTabs"></div>
+    <label class="note-label"><span class="vol-label">Day name</span><input class="ed-input" id="dayName" type="text"></label>
     <div class="ed-acts"><button type="button" class="txt-btn" id="addDay">add day</button><button type="button" class="txt-btn accent" id="removeDay">remove this day</button></div>
-    <div class="ed-timer"><label>default rest <input id="defaultRestMinutes" type="number" min="0" max="60" step="1" inputmode="numeric" aria-label="Rest minutes"> min <input id="defaultRestSeconds" type="number" min="0" max="59" step="1" inputmode="numeric" aria-label="Rest seconds"> sec</label></div>
+    <div class="ed-timer" id="defaultRest"><label>default rest <input id="defaultRestMinutes" type="number" min="0" max="60" step="1" inputmode="numeric" aria-label="Rest minutes"> min <input id="defaultRestSeconds" type="number" min="0" max="59" step="1" inputmode="numeric" aria-label="Rest seconds"> sec</label></div>
     <div id="edList"></div>
     <button class="pill ghost" id="addExercise">add exercise</button>
     <div class="ed-foot"><button class="txt-btn accent" id="resetDay">reset this day to default</button></div>
@@ -677,6 +680,7 @@
 
   var SESS_KEY = "chestlog_sessions_v1";
   var PROGRAM_KEY = "chestlog_program_v3";
+  var DAY_NAMES_KEY = "chestlog_day_names_v1";
   var THEME_KEY = "chestlog_theme";
   var ACTIVE_KEY = "chestlog_active_v1";
   var NEXT_DAY_KEY = "chestlog_next_day_v1";
@@ -719,18 +723,21 @@
       if(!ex.primary) ex.primary = []; if(!ex.secondary) ex.secondary = [];
     });
   });
-  function dayLabel(day){ return DAY_LABELS[day] || ('day '+String(day).toLowerCase()); }
+  var dayNames = Object.assign(Object.create(null), safeGet(DAY_NAMES_KEY));
+  function defaultDayLabel(day){ return 'day '+String(day).toLowerCase(); }
+  function dayLabel(day){ return dayNames[day] || defaultDayLabel(day); }
   function nextDayAfter(day){ var i=DAY_KEYS.indexOf(day); return DAY_KEYS[(i+1+DAY_KEYS.length)%DAY_KEYS.length]; }
   function persist(){ safeSet(PROGRAM_KEY, program); scheduleCloudSync(); }
 
   /* ---------- Vercel state sync (localStorage stays the offline cache) ---------- */
-  var activeWorkout = safeGet(ACTIVE_KEY), nextDay = safeGet(NEXT_DAY_KEY), remoteRevision = null, syncTimer = null, syncing = false, pendingRemoteData = null;
+  var activeWorkout = safeGet(ACTIVE_KEY), nextDay = safeGet(NEXT_DAY_KEY), remoteRevision = null, syncTimer = null, syncing = false, syncQueued = false, pendingRemoteData = null;
   if(DAY_KEYS.indexOf(nextDay)<0) nextDay=DAY_KEYS[0];
   function saveActiveWorkout(){ safeSet(ACTIVE_KEY, activeWorkout); scheduleCloudSync(); }
   function saveNextDay(){ safeSet(NEXT_DAY_KEY,nextDay); scheduleCloudSync(); }
-  function stateSnapshot(){ return {program:program, nextDay:nextDay, sessions:loadSessions(), weights:loadWeights(), theme:safeGet(THEME_KEY)||null, activeWorkout:activeWorkout||null}; }
+  function stateSnapshot(){ return {program:program, dayNames:dayNames, nextDay:nextDay, sessions:loadSessions(), weights:loadWeights(), theme:safeGet(THEME_KEY)||null, activeWorkout:activeWorkout||null}; }
   function scheduleCloudSync(){
-    if(remoteRevision===null || syncing) return;
+    if(remoteRevision===null) return;
+    if(syncing){ syncQueued=true; return; }
     if(syncTimer) clearTimeout(syncTimer);
     syncTimer=setTimeout(syncRemote, 600);
   }
@@ -744,12 +751,16 @@
       else if(response.ok){ remoteRevision=data.revision; }
     }catch(e){ /* offline: the local cache will retry on reconnect */ }
     syncing=false;
-    if(retry) scheduleCloudSync();
+    if(retry || syncQueued){ syncQueued=false; scheduleCloudSync(); }
   }
   function applyRemoteState(data){
     if(!data) return;
     var programOk = data.program && Object.keys(data.program).length && Object.keys(data.program).every(function(k){ return Array.isArray(data.program[k]); });
-    if(programOk){ program = data.program; DAY_KEYS=Object.keys(program); safeSet(PROGRAM_KEY, program); }
+    if(programOk){
+      program=data.program; DAY_KEYS=Object.keys(program); safeSet(PROGRAM_KEY, program);
+      dayNames=Object.assign(Object.create(null), data.dayNames);
+      safeSet(DAY_NAMES_KEY, dayNames);
+    }
     if(DAY_KEYS.indexOf(activeDay)<0) activeDay=DAY_KEYS[0];
     if(DAY_KEYS.indexOf(data.nextDay)>=0){ nextDay=data.nextDay; safeSet(NEXT_DAY_KEY,nextDay); }
     else if(DAY_KEYS.indexOf(nextDay)<0){ nextDay=DAY_KEYS[0]; safeSet(NEXT_DAY_KEY,nextDay); }
@@ -767,7 +778,10 @@
     if(typeof renderProgressPreview === 'function') renderProgressPreview();
     if(typeof renderWeight === 'function') renderWeight();
     if(typeof renderProgress === 'function' && progressPage && !progressPage.hidden) renderProgress();
-    if(editor && !editor.hidden){ renderEdTabs(); renderEdList(); }
+    if(editor && !editor.hidden){
+      if(DAY_KEYS.indexOf(edDay)<0) edDay=DAY_KEYS[0];
+      renderEdDay();
+    }
   }
   function tryApplyRemote(data){
     if((sheet && !sheet.hidden) || (editor && !editor.hidden) || (logEditor && !logEditor.hidden) || (weightPage && !weightPage.hidden)){
@@ -790,7 +804,7 @@
       remoteRevision=data.revision;
       if(data.state) tryApplyRemote(data.state);
       else if(!safeGet(REMOTE_READY_KEY)){
-        program=clone(DEFAULT_PROGRAM); activeWorkout=null;
+        program=clone(DEFAULT_PROGRAM); dayNames=Object.create(null); activeWorkout=null;
         DAY_KEYS=Object.keys(program);
         safeSet(PROGRAM_KEY,program); safeSet(SESS_KEY,[]); safeSet(WEIGHT_KEY,[]); safeSet(ACTIVE_KEY,null); nextDay=DAY_KEYS[0]; safeSet(NEXT_DAY_KEY,nextDay);
         applyRemoteState(stateSnapshot());
@@ -830,16 +844,19 @@
   function fmtD(d){ return d.toLocaleDateString(undefined,{month:'short', day:'numeric'}); }
   /* ---------- progress data ---------- */
   function progressNumber(value){ var n=Number(value); return isFinite(n) && n>0 ? n : null; }
-  function progressKey(name){ return String(name||'').trim().toLowerCase(); }
+  function progressKey(day, name){
+    var normalized=String(name||'').trim().toLowerCase();
+    return normalized ? JSON.stringify([day||null,normalized]) : '';
+  }
   function progressGroups(sessions){
     var groups={};
     (sessions||[]).slice().sort(function(a,b){ return new Date(a.date)-new Date(b.date); }).forEach(function(session){
       var date=new Date(session.date);
       if(isNaN(date.getTime())) return;
       (session.exercises||[]).forEach(function(ex){
-        var key=progressKey(ex.name);
+        var key=progressKey(session.day, ex.name);
         if(!key) return;
-        if(!groups[key]) groups[key]={key:key,name:String(ex.name).trim(),sessions:[]};
+        if(!groups[key]) groups[key]={key:key,day:session.day,sessions:[]};
         groups[key].name=String(ex.name).trim();
         groups[key].sessions.push({date:date.toISOString(),sets:Array.isArray(ex.sets)?ex.sets:[]});
       });
@@ -897,13 +914,16 @@
   /* ---------- progress ui ---------- */
 
   /* ---------- rest timer ---------- */
+  var REST_TIMER_KEY = "chestlog_rest_timer_v1";
+  var restTimerToggle=document.getElementById('restTimerToggle');
+  var restTimerEnabled=safeGet(REST_TIMER_KEY)!==false;
   var restBar=document.getElementById('restBar'), restEx=document.getElementById('restEx'),
       restTimeEl=document.getElementById('restTime'), restPauseBtn=document.getElementById('restPause');
-  var restInt=null, restLeft=0, restPaused=false;
+  var restInt=null, restLeft=0, restPaused=false, restAudio=null;
 
   function beep(){
     try{
-      var ctx = new (window.AudioContext||window.webkitAudioContext)();
+      var ctx = restAudio || (restAudio=new (window.AudioContext||window.webkitAudioContext)());
       [0,0.18].forEach(function(t){
         var o=ctx.createOscillator(), g=ctx.createGain();
         o.type='sine'; o.frequency.value=840;
@@ -918,14 +938,25 @@
   function fmtT(s){ var n=s<0, a=Math.abs(s); return (n?'+':'')+Math.floor(a/60)+':'+(a%60<10?'0':'')+(a%60); }
   function paintRest(){ restTimeEl.textContent = fmtT(restLeft); }
   function startRest(name, secs){
+    if(!restTimerEnabled) return;
     restLeft=secs; restPaused=false; restPauseBtn.textContent='pause';
     restEx.textContent='rest — '+name; restBar.hidden=false; paintRest();
     if(restInt) clearInterval(restInt);
     restInt=setInterval(function(){ if(restPaused) return; restLeft--; paintRest(); if(restLeft===0) beep(); },1000);
   }
+  function stopRest(){
+    clearInterval(restInt); restInt=null; restBar.hidden=true;
+    if(restAudio){ restAudio.close().catch(function(){}); restAudio=null; }
+  }
+  restTimerToggle.checked=restTimerEnabled;
+  restTimerToggle.addEventListener('change',function(){
+    restTimerEnabled=restTimerToggle.checked;
+    safeSet(REST_TIMER_KEY, restTimerEnabled);
+    if(!restTimerEnabled) stopRest();
+  });
   document.getElementById('restMinus').addEventListener('click',function(){ restLeft-=15; paintRest(); });
   document.getElementById('restPlus').addEventListener('click',function(){ restLeft+=15; paintRest(); });
-  document.getElementById('restClose').addEventListener('click',function(){ if(restInt) clearInterval(restInt); restInt=null; restBar.hidden=true; });
+  document.getElementById('restClose').addEventListener('click',stopRest);
   restPauseBtn.addEventListener('click',function(){ restPaused=!restPaused; restPauseBtn.textContent=restPaused?'resume':'pause'; });
 
   /* ---------- tabs ---------- */
@@ -949,7 +980,7 @@
     DAY_KEYS.forEach(function(k){
       var b=document.createElement('button');
       b.className='tab'+(k===getActive()?' active':'');
-      b.innerHTML = dayLabel(k) + '<small>' + chestSets(k) + ' chest sets' + (k===nextDay?' · next':'') + '</small>';
+      b.innerHTML = '<span>'+esc(dayLabel(k))+'</span><small>' + chestSets(k) + ' chest sets' + (k===nextDay?' · next':'') + '</small>';
       b.addEventListener('click', function(){ onPick(k); });
       el.appendChild(b);
     });
@@ -1044,11 +1075,11 @@
   /* ---------- sheet ---------- */
   var sheet=document.getElementById('sheet'), sheetInner=document.getElementById('sheetInner');
 
-  function lastTime(name){
+  function lastTime(day, name){
     var cutoff=activeWorkout?new Date(activeWorkout.date).getTime():Infinity, latest=null;
     loadSessions().forEach(function(session){
       var date=new Date(session.date).getTime();
-      if(session.id===(activeWorkout&&activeWorkout.id) || isNaN(date) || date>=cutoff) return;
+      if(session.day!==day || session.id===(activeWorkout&&activeWorkout.id) || isNaN(date) || date>=cutoff) return;
       var hit=(session.exercises||[]).filter(function(exercise){ return exercise.name===name && ((exercise.sets||[]).some(setComplete) || exercise.note); })[0];
       if(hit && (!latest || date>latest.time)) latest={time:date,date:session.date,sets:hit.sets,note:hit.note||''};
     });
@@ -1079,7 +1110,7 @@
     (ex.primary||[]).forEach(function(r){ html += '<span class="chip solid">'+(LABELS[r]||r)+'</span>'; });
     (ex.secondary||[]).forEach(function(r){ html += '<span class="chip">'+(LABELS[r]||r)+'</span>'; });
     html += '</div>';
-    var lt = lastTime(ex.name);
+    var lt = lastTime(day, ex.name);
     html += '<div class="sheet-reps">'+ex.repRange+' reps</div>';
     html += '<div class="sketch sketch-pad">';
     html += '<div class="col-head"><span>n</span><span>weight</span><span>reps</span></div>';
@@ -1099,11 +1130,13 @@
     if(lt && lt.note) html += '<div class="previous-note"><strong>previous note</strong><br>'+esc(lt.note)+'</div>';
 
     var hasPrev = openIdx > 0, hasNext = openIdx < list.length - 1;
-    html += '<div class="rest-row">';
-    if(hasPrev) html += '<button class="sheet-nav" id="sheetPrev"><span class="arrow">&larr;</span> prev</button>';
-    html += '<button class="pill ghost" id="sheetRest">start rest &nbsp;'+fmtT(ex.rest)+'</button>';
-    if(hasNext) html += '<button class="sheet-nav" id="sheetNext">next <span class="arrow">&rarr;</span></button>';
-    html += '</div>';
+    if(hasPrev || hasNext || restTimerEnabled){
+      html += '<div class="rest-row">';
+      if(hasPrev) html += '<button class="sheet-nav" id="sheetPrev"><span class="arrow">&larr;</span> prev</button>';
+      if(restTimerEnabled) html += '<button class="pill ghost" id="sheetRest">start rest &nbsp;'+fmtT(ex.rest)+'</button>';
+      if(hasNext) html += '<button class="sheet-nav" id="sheetNext">next <span class="arrow">&rarr;</span></button>';
+      html += '</div>';
+    }
     sheetInner.innerHTML=html;
 
     sheetInner.querySelectorAll('.set-row input').forEach(function(inp){
@@ -1117,7 +1150,8 @@
       activeWorkout.notes[openIdx]=event.target.value;
       saveSession();
     });
-    document.getElementById('sheetRest').addEventListener('click', function(){ startRest(ex.name, ex.rest); });
+    var restBtn=document.getElementById('sheetRest');
+    if(restBtn) restBtn.addEventListener('click', function(){ startRest(ex.name, ex.rest); });
     document.getElementById('sheetBack').addEventListener('click', closeSheet);
     var prevBtn = document.getElementById('sheetPrev');
     if(prevBtn){
@@ -1288,8 +1322,8 @@
     var groups=progressGroups(loadSessions()), seen={};
     groups.forEach(function(group){ seen[group.key]=1; });
     DAY_KEYS.forEach(function(day){ program[day].forEach(function(ex){
-      var key=progressKey(ex.name);
-      if(key && !seen[key]){ groups.push({key:key,name:ex.name,sessions:[]}); seen[key]=1; }
+      var key=progressKey(day, ex.name);
+      if(key && !seen[key]){ groups.push({key:key,day:day,name:ex.name,sessions:[]}); seen[key]=1; }
     }); });
     return groups.sort(function(a,b){ return a.name.localeCompare(b.name); });
   }
@@ -1426,7 +1460,10 @@
   function renderProgress(){
     var groups=allProgressGroups(), select=document.getElementById('progressExercise');
     if(progressChoice!=='__overall__' && !groups.some(function(group){return group.key===progressChoice;})) progressChoice='__overall__';
-    select.innerHTML='<option value="__overall__">Overall</option>'+groups.map(function(group){ return '<option value="'+esc(group.key)+'"'+(group.key===progressChoice?' selected':'')+'>'+esc(group.name)+'</option>'; }).join('');
+    select.innerHTML='<option value="__overall__">Overall</option>'+groups.map(function(group){
+      var label=group.name+' · '+(group.day ? dayLabel(group.day) : 'Unassigned day');
+      return '<option value="'+esc(group.key)+'"'+(group.key===progressChoice?' selected':'')+'>'+esc(label)+'</option>';
+    }).join('');
     document.querySelectorAll('#progressRanges button').forEach(function(button){ button.classList.toggle('active',button.dataset.range===progressRange); });
     var stats=document.getElementById('progressStats'), chart=document.getElementById('progressChart'), legend=document.getElementById('progressLegend');
     if(progressChoice==='__overall__'){
@@ -1462,16 +1499,19 @@
 
   /* ---------- editor ---------- */
   var editor=document.getElementById('editor'), edTabs=document.getElementById('edTabs'), edList=document.getElementById('edList');
+  var dayNameInput=document.getElementById('dayName');
   var edDay="A", swapOpen=null;
 
   document.getElementById('openEdit').addEventListener('click', function(){
-    edDay=activeDay; swapOpen=null; editor.hidden=false; document.body.style.overflow='hidden';
+    edDay=DAY_KEYS.indexOf(activeDay)>=0 ? activeDay : DAY_KEYS[0]; swapOpen=null; editor.hidden=false; document.body.style.overflow='hidden';
+    document.getElementById('defaultRest').hidden=!restTimerEnabled;
     var rest=program[DAY_KEYS[0]][0] ? program[DAY_KEYS[0]][0].rest : 90;
     document.getElementById('defaultRestMinutes').value=Math.floor(rest/60);
     document.getElementById('defaultRestSeconds').value=rest%60;
-    renderEdTabs(); renderEdList();
+    renderEdDay();
   });
   function closeEditor(){
+    saveDayName();
     editor.hidden=true;
     document.body.style.overflow=''; activeDay=edDay;
     renderTabs(); renderDay(); renderBodyPanel(); renderVolume();
@@ -1480,7 +1520,27 @@
   document.getElementById('closeEdit').addEventListener('click', closeEditor);
   document.getElementById('doneEdit').addEventListener('click', closeEditor);
 
-  function renderEdTabs(){ buildTabs(edTabs, function(){return edDay;}, function(k){ edDay=k; swapOpen=null; renderEdTabs(); renderEdList(); }); }
+  function renderEdTabs(){
+    buildTabs(edTabs, function(){return edDay;}, function(k){ saveDayName(); edDay=k; swapOpen=null; renderEdDay(); });
+  }
+  function renderEdDay(){
+    dayNameInput.value=dayLabel(edDay);
+    renderEdTabs(); renderEdList();
+  }
+  function saveDayName(){
+    var name=dayNameInput.value.trim();
+    if(name===defaultDayLabel(edDay)) name='';
+    if(name!==(dayNames[edDay]||'')){
+      if(name) dayNames[edDay]=name;
+      else delete dayNames[edDay];
+      safeSet(DAY_NAMES_KEY, dayNames);
+      scheduleCloudSync();
+    }
+    dayNameInput.value=dayLabel(edDay);
+    edTabs.querySelector('.active span').textContent=dayNameInput.value;
+  }
+  dayNameInput.addEventListener('blur', saveDayName);
+  dayNameInput.addEventListener('keydown', function(event){ if(event.key==='Enter' && !event.isComposing) dayNameInput.blur(); });
 
   function musclePicker(role, selected, i){
     var html='<details class="muscle-pick"><summary>'+role+' muscles</summary><div class="muscle-options">';
@@ -1580,19 +1640,25 @@
     program[edDay]=clone(DEFAULT_PROGRAM[edDay]); persist(); swapOpen=null; renderEdList(); renderEdTabs();
   });
   document.getElementById('addDay').addEventListener('click', function(){
+    saveDayName();
+    var usedDays=DAY_KEYS.concat(loadSessions().map(function(session){ return session.day; }));
+    if(activeWorkout) usedDays.push(activeWorkout.day);
     var code=65;
-    DAY_KEYS.forEach(function(day){ code=Math.max(code,day.charCodeAt(0)+1); });
+    usedDays.forEach(function(day){ if(typeof day==='string' && day) code=Math.max(code,day.charCodeAt(0)+1); });
     var key=String.fromCharCode(code);
-    while(program[key]) key+='1';
+    while(usedDays.indexOf(key)>=0 || program[key]) key+='1';
     program[key]=[]; DAY_KEYS.push(key); edDay=key; activeDay=key; nextDay=key;
-    persist(); saveNextDay(); renderEdTabs(); renderEdList();
+    persist(); saveNextDay(); renderEdDay();
+    dayNameInput.focus(); dayNameInput.select();
   });
   document.getElementById('removeDay').addEventListener('click', function(){
     if(DAY_KEYS.length===1) return;
+    if(!window.confirm('Remove “'+dayLabel(edDay)+'” from your program?')) return;
     var i=DAY_KEYS.indexOf(edDay); delete program[edDay]; DAY_KEYS.splice(i,1);
+    delete dayNames[edDay]; safeSet(DAY_NAMES_KEY, dayNames);
     edDay=DAY_KEYS[Math.max(0,i-1)]; activeDay=edDay;
     if(DAY_KEYS.indexOf(nextDay)<0) nextDay=edDay;
-    persist(); saveNextDay(); swapOpen=null; renderEdTabs(); renderEdList();
+    persist(); saveNextDay(); swapOpen=null; renderEdDay();
   });
   document.getElementById('addExercise').addEventListener('click', function(){
     program[edDay].push({id:edDay+'-'+Date.now(), name:'New exercise', chest:false, sets:3, repRange:'8–12', rest:program[DAY_KEYS[0]][0] ? program[DAY_KEYS[0]][0].rest : 90, primary:[], secondary:[]});
