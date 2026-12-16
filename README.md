@@ -1,6 +1,6 @@
-# Chest Priority Log
+# Jacob Lifts Heavy Things
 
-Chest Priority Log is an installable workout tracker for chest-priority strength training. It comes with an editable three-day program and keeps your previous sets and exercise notes handy while you train.
+Jacobliftsheavythings is an installable workout tracker for chest-priority strength training. It comes with an editable three-day program and keeps your previous sets and exercise notes handy while you train.
 
 ## Run locally
 
