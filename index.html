@@ -73,7 +73,7 @@
       <div class="chart" id="progressPreviewChart"></div>
     </div>
     <div class="sketch b sketch-pad weight-card">
-      <div class="progress-head"><div><div class="vol-label">body weight</div><div class="weight-current num" id="weightCurrent">—</div></div><button class="progress-open" id="openWeight">add or edit</button></div>
+      <div class="progress-head"><div><div class="vol-label">body weight</div><div class="weight-current num" id="weightCurrent">—</div></div><button class="progress-open" id="openWeight">view &amp; log</button></div>
       <div class="chart" id="weightChart"></div>
     </div>
   </section>
@@ -125,6 +125,16 @@
 <div class="progress-page" id="weightPage" role="dialog" aria-modal="true" aria-labelledby="weightTitle" hidden>
   <div class="progress-inner">
     <div class="progress-page-top"><button class="icon-btn" id="closeWeight" aria-label="Back">&larr;</button><h1 id="weightTitle">body weight</h1></div>
+    <div class="range-tabs" id="weightRanges" role="group" aria-label="Body weight chart range">
+      <button type="button" data-range="12w" class="active" aria-pressed="true">12 weeks</button>
+      <button type="button" data-range="6m" aria-pressed="false">6 months</button>
+      <button type="button" data-range="all" aria-pressed="false">all</button>
+    </div>
+    <div class="progress-stats" id="weightStats"></div>
+    <div class="sketch sketch-pad progress-chart-card">
+      <div class="chart" id="weightDetailChart"></div>
+      <div class="point-detail" id="weightPointDetail" aria-live="polite" hidden></div>
+    </div>
     <form class="weight-form" id="weightAddForm">
       <label><input id="weightInput" type="text" inputmode="decimal" aria-label="Weight in pounds" placeholder="lb"></label>
       <label><input id="weightDate" type="date" aria-label="Weight date"></label>

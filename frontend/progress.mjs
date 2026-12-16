@@ -4,6 +4,8 @@ import { esc } from './html.mjs';
 export function mountProgress(logbook) {
   /* ---------- progress charts ---------- */
   var progressPage=document.getElementById('progressPage'), weightPage=document.getElementById('weightPage'), weightEditPage=document.getElementById('weightEditPage'), weightEditingId=null, progressChoice='__overall__', progressRange='12w', progressPoint=0;
+  const weightRanges = document.getElementById('weightRanges');
+  let weightRange = '12w';
   function progressFormat(value){ return Math.round(value*10)/10; }
   function progressDate(date){ return new Date(date).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }
   function allProgressGroups(){
@@ -15,9 +17,9 @@ export function mountProgress(logbook) {
     }); });
     return groups.sort(function(a,b){ return a.name.localeCompare(b.name); });
   }
-  function rangeProgressPoints(points){
-    if(progressRange==='all') return points;
-    var days=progressRange==='12w'?84:183, cutoff=Date.now()-days*86400000;
+  function rangeProgressPoints(points,range){
+    if(range==='all') return points;
+    var days=range==='12w'?84:183, cutoff=Date.now()-days*86400000;
     return points.filter(function(point){ return new Date(point.date).getTime()>=cutoff; });
   }
   function progressPath(values,x,y){
@@ -28,7 +30,7 @@ export function mountProgress(logbook) {
     });
     return path;
   }
-  function drawProgressChart(el,points,series,unit,compact,summaryLabel){
+  function drawProgressChart(el,points,series,unit,compact,summaryLabel,selection){
     var values=[];
     series.forEach(function(line){ line.values.forEach(function(point){ if(point) values.push(point.value); }); });
     if(!points.length || !values.length){ el.innerHTML='<div class="chart-empty">not enough data in this range</div>'; return; }
@@ -39,7 +41,7 @@ export function mountProgress(logbook) {
     function x(i){ return span ? left+(times[i]-first)/span*(width-left-right) : points.length>1 ? left+i/(points.length-1)*(width-left-right) : (left+width-right)/2; }
     function y(value){ return top+(max-value)/(max-min)*(height-top-bottom); }
     var summary=(summaryLabel || (unit==='index'?'Overall weight index':'Exercise '+unit))+' from '+progressDate(points[0].date)+' to '+progressDate(points[points.length-1].date);
-    var svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+esc(summary)+'">';
+    var svg='<svg viewBox="0 0 '+width+' '+height+'" role="'+(selection?'group':'img')+'" aria-label="'+esc(summary)+'">';
     if(!compact){
       for(var tick=0;tick<4;tick++){
         var value=max-(max-min)*tick/3, yy=y(value);
@@ -51,18 +53,28 @@ export function mountProgress(logbook) {
       var dash=line.average?'':(' stroke-dasharray="'+(3+i%4*2)+' '+(2+i%3*2)+'"');
       svg+='<path class="chart-line'+(line.average?' avg':'')+'"'+dash+' d="'+progressPath(line.values,x,y)+'"/>';
       if(!line.average) line.values.forEach(function(point,j){ if(point && point.carried) svg+='<circle class="chart-carry" aria-hidden="true" cx="'+x(j)+'" cy="'+y(point.value)+'" r="3"/>'; });
-      if(line.average && !compact) line.values.forEach(function(point,j){
+      if(line.average && selection) line.values.forEach(function(point,j){
         if(!point) return;
         var label=progressDate(points[j].date)+', '+progressFormat(point.value)+' '+unit;
-        svg+='<circle class="chart-dot'+(j===progressPoint?' selected':'')+'" role="button" tabindex="0" aria-pressed="'+(j===progressPoint)+'" aria-label="'+esc(label)+'" data-point="'+j+'" cx="'+x(j)+'" cy="'+y(point.value)+'" r="13"/><circle class="chart-mark" aria-hidden="true" cx="'+x(j)+'" cy="'+y(point.value)+'" r="4"/>';
+        var selected=j===selection.index;
+        svg+='<circle class="chart-dot'+(selected?' selected':'')+'" role="button" tabindex="0" aria-pressed="'+selected+'" aria-label="'+esc(label)+'" data-point="'+j+'" cx="'+x(j)+'" cy="'+y(point.value)+'" r="13"/><circle class="chart-mark" aria-hidden="true" cx="'+x(j)+'" cy="'+y(point.value)+'" r="4"/>';
       });
+      if(compact && line.average && points.length===1 && line.values[0]) svg+='<circle class="chart-mark" aria-hidden="true" cx="'+x(0)+'" cy="'+y(line.values[0].value)+'" r="4"/>';
     });
     var labels=points.length===1?[0]:[0,points.length-1];
     labels.forEach(function(i){ svg+='<text class="chart-axis" x="'+x(i)+'" y="'+(height-3)+'" text-anchor="'+(points.length===1?'middle':i===0?'start':'end')+'">'+new Date(points[i].date).toLocaleDateString(undefined,{month:'short',day:'numeric'})+'</text>'; });
     svg+='</svg>';
     el.innerHTML=svg;
-    if(!compact) el.querySelectorAll('.chart-dot').forEach(function(dot){
-      function pick(){ selectProgressPoint(+dot.dataset.point); }
+    if(!selection) return;
+    const dots = el.querySelectorAll('.chart-dot');
+    dots.forEach(function(dot){
+      function pick(){
+        dots.forEach(function(candidate){
+          candidate.classList.toggle('selected',candidate===dot);
+          candidate.setAttribute('aria-pressed',candidate===dot);
+        });
+        selection.onSelect(+dot.dataset.point);
+      }
       dot.addEventListener('click',pick);
       dot.addEventListener('keydown',function(event){ if(event.key==='Enter' || event.key===' '){ event.preventDefault(); pick(); } });
     });
@@ -76,10 +88,40 @@ export function mountProgress(logbook) {
     drawProgressChart(document.getElementById('progressPreviewChart'),points,[{average:true,values:points.map(function(point){ return {value:point.value}; })}],'index',true);
   }
   function renderWeight(){
-    var entries=sortedWeightEntries(logbook.loadWeights()), latest=latestWeight(entries), chart=document.getElementById('weightChart');
+    var entries=sortedWeightEntries(logbook.loadWeights()), latest=entries[entries.length-1], chart=document.getElementById('weightChart');
     document.getElementById('weightCurrent').textContent=latest ? progressFormat(latest.weight)+' lb' : '—';
-    var points=entries.map(function(entry){ return {date:entry.date+'T12:00:00',value:entry.weight}; });
-    drawProgressChart(chart,points,[{average:true,values:points.map(function(point){ return {value:point.value}; })}],'lb',true,'Body weight');
+    const daily = new Map(entries.map(entry => [entry.date, {date:weightDate(entry.date), value:entry.weight}]));
+    const points = Array.from(daily.values());
+    drawProgressChart(chart,points,[{average:true,values:points}],'lb',true,'Body weight');
+    if (!weightPage.hidden) renderWeightChart(entries, points);
+  }
+  function renderWeightChart(entries, points){
+    const visible = rangeProgressPoints(points, weightRange);
+    const latest = entries[entries.length-1];
+    const detail = document.getElementById('weightPointDetail');
+    function signed(value){
+      const rounded = progressFormat(value);
+      return (rounded>0?'+':'')+rounded;
+    }
+    function showPoint(index){
+      const point = visible[index];
+      detail.hidden = !point;
+      detail.innerHTML = point ? '<div class="point-date">'+progressDate(point.date)+'</div><div class="point-row"><span>body weight</span><strong>'+progressFormat(point.value)+' lb</strong></div>' : '';
+    }
+    weightRanges.querySelectorAll('button').forEach(button => {
+      const active = button.dataset.range === weightRange;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active);
+    });
+    const trend = visible.length>1 ? signed(visible[visible.length-1].value-visible[0].value)+' lb' : '—';
+    const baseline = latest ? signed((latest.weight-entries[0].weight)/entries[0].weight*100)+'%' : '—';
+    document.getElementById('weightStats').innerHTML =
+      '<div class="progress-stat"><strong>'+(latest?progressFormat(latest.weight)+' lb':'—')+'</strong><span>current weight</span></div>'+
+      '<div class="progress-stat"><strong>'+baseline+'</strong><span>from first weigh-in</span></div>'+
+      '<div class="progress-stat"><strong>'+trend+'</strong><span>change in range</span></div>';
+    const index = visible.length-1;
+    drawProgressChart(document.getElementById('weightDetailChart'),visible,[{average:true,values:visible}],'lb',false,'Body weight',{index,onSelect:showPoint});
+    showPoint(index);
   }
   function renderWeightModule(){
     var entries=sortedWeightEntries(logbook.loadWeights()), latest=latestWeight(entries), input=document.getElementById('weightInput'), date=document.getElementById('weightDate'), list=document.getElementById('weightList');
@@ -123,7 +165,6 @@ export function mountProgress(logbook) {
   }
   function selectProgressPoint(index){
     progressPoint=index;
-    document.querySelectorAll('#progressChart .chart-dot').forEach(function(dot){ var selected=+dot.dataset.point===index; dot.classList.toggle('selected',selected); dot.setAttribute('aria-pressed',selected); });
     renderProgressPointDetail();
   }
   var visibleProgressModel=null, visibleProgressPoints=[];
@@ -155,20 +196,20 @@ export function mountProgress(logbook) {
     document.querySelectorAll('#progressRanges button').forEach(function(button){ button.classList.toggle('active',button.dataset.range===progressRange); });
     var stats=document.getElementById('progressStats'), chart=document.getElementById('progressChart'), legend=document.getElementById('progressLegend');
     if(progressChoice==='__overall__'){
-      visibleProgressModel=overallProgress(groups); visibleProgressPoints=rangeProgressPoints(visibleProgressModel.points);
+      visibleProgressModel=overallProgress(groups); visibleProgressPoints=rangeProgressPoints(visibleProgressModel.points,progressRange);
       var current=visibleProgressPoints[visibleProgressPoints.length-1], delta=current?current.value-100:0;
       stats.innerHTML=current?'<div class="progress-stat"><strong>'+progressFormat(current.value)+'</strong><span>weight index</span></div><div class="progress-stat"><strong>'+(delta>=0?'+':'')+progressFormat(delta)+'%</strong><span>from baseline</span></div><div class="progress-stat"><strong>'+current.count+'</strong><span>exercises</span></div>':'';
       progressPoint=Math.max(0,visibleProgressPoints.length-1);
-      drawProgressChart(chart,visibleProgressPoints,[{name:'overall',average:true,values:visibleProgressPoints.map(function(point){return {value:point.value};})}],'index',false);
+      drawProgressChart(chart,visibleProgressPoints,[{name:'overall',average:true,values:visibleProgressPoints}],'index',false,null,{index:progressPoint,onSelect:selectProgressPoint});
       legend.innerHTML='<span class="avg"><i></i>overall weight index</span>';
     } else {
       var group=groups.filter(function(item){ return item.key===progressChoice; })[0];
-      visibleProgressModel=exerciseProgress(group); visibleProgressPoints=rangeProgressPoints(visibleProgressModel.points);
+      visibleProgressModel=exerciseProgress(group); visibleProgressPoints=rangeProgressPoints(visibleProgressModel.points,progressRange);
       var latest=visibleProgressPoints[visibleProgressPoints.length-1], first=visibleProgressModel.points[0], unit=visibleProgressModel.mode==='reps'?'reps':'lb';
       stats.innerHTML=latest?'<div class="progress-stat"><strong>'+progressFormat(latest.average)+' '+unit+'</strong><span>current average</span></div><div class="progress-stat"><strong>'+(latest.average-first.average>=0?'+':'')+progressFormat(latest.average-first.average)+' '+unit+'</strong><span>from first log</span></div><div class="progress-stat"><strong>'+visibleProgressModel.points.length+'</strong><span>sessions</span></div>':'';
       var series=visibleProgressPoints.length?exerciseChartSeries(visibleProgressModel,visibleProgressPoints):[];
       progressPoint=Math.max(0,visibleProgressPoints.length-1);
-      drawProgressChart(chart,visibleProgressPoints,series,unit,false);
+      drawProgressChart(chart,visibleProgressPoints,series,unit,false,null,{index:progressPoint,onSelect:selectProgressPoint});
       legend.innerHTML=series.map(function(line){ return '<span'+(line.average?' class="avg"':'')+'><i></i>'+line.name+'</span>'; }).join('');
       if(visibleProgressPoints.some(function(point){ return point.sets.some(function(set){ return set && set.carried; }); })) legend.innerHTML+='<span>&#9675; carried value</span>';
     }
@@ -179,7 +220,8 @@ export function mountProgress(logbook) {
   document.getElementById('progressExercise').addEventListener('change',function(event){ progressChoice=event.target.value; renderProgress(); });
   document.getElementById('progressRanges').addEventListener('click',function(event){ if(event.target.dataset.range){ progressRange=event.target.dataset.range; renderProgress(); } });
   document.addEventListener('keydown',function(event){ if(event.key==='Escape' && !progressPage.hidden) document.getElementById('closeProgress').click(); });
-  document.getElementById('openWeight').addEventListener('click',function(){ weightPage.hidden=false; document.body.style.overflow='hidden'; renderWeightModule(); document.getElementById('closeWeight').focus(); });
+  weightRanges.addEventListener('click',function(event){ if(event.target.dataset.range){ weightRange=event.target.dataset.range; renderWeight(); } });
+  document.getElementById('openWeight').addEventListener('click',function(){ weightPage.hidden=false; document.body.style.overflow='hidden'; renderWeight(); renderWeightModule(); document.getElementById('closeWeight').focus(); });
   document.getElementById('closeWeight').addEventListener('click',function(){ weightPage.hidden=true; document.body.style.overflow=''; document.getElementById('openWeight').focus(); logbook.flushPendingRemote(); });
   document.addEventListener('keydown',function(event){ if(event.key==='Escape' && !weightPage.hidden && weightEditPage.hidden) document.getElementById('closeWeight').click(); });
   document.getElementById('closeWeightEdit').addEventListener('click',function(){ weightEditPage.hidden=true; weightEditingId=null; });

@@ -1,51 +1,47 @@
 # Chest Priority Log
 
-A single-page workout logging app for chest-priority training — body-map view, weekly volume tracker, per-exercise set logging, and a rest timer. It is an installable, offline-capable PWA with a shared Neon Postgres logbook when deployed on Vercel.
+Chest Priority Log is an installable workout tracker for chest-priority strength training. It comes with an editable three-day program and keeps your previous sets and exercise notes handy while you train.
 
-## Run it locally
+## Run locally
 
-No build step is required. `npm start` serves the UI only; use Vercel preview/development when testing the database API.
+From the repository root, run the following with Node.js and npm installed.
 
-```bash
-npm install
-npm start     # serves index.html at http://localhost:5173
+```sh
+npm start
 ```
 
-The browser loads native JavaScript modules over HTTP. You can also serve the UI without npm:
+Open [localhost:5173](http://localhost:5173). The app serves plain HTML, CSS, and JavaScript with no build step. The start command fetches the static server through npm if needed. For local use, your logbook is stored in the current browser.
 
-```bash
-python3 -m http.server 5173
+## Log a workout
+
+1. Open **Workouts**, select a day, and choose **Start workout**.
+2. Open an exercise and enter your weight in pounds, reps, and any notes. Entries save as you type. When available, your previous sets and note appear alongside the current log. Tap **Start rest** to run the exercise’s timer.
+3. Return to the workout and tap **Finish** to advance the program. Open **History** and select a date to review its sessions.
+
+On **Home**, the body map highlights the program’s primary and secondary muscles, and weekly volume compares logged sets with planned sets. Use **View details** to see overall or per-exercise progress, and **View & log** under **Body weight** to record a weigh-in. Change workout days, exercises, and targets under **Settings → Edit program**.
+
+## Install and use offline
+
+Open the app online once so it can cache its files. On iPhone or iPad, open Safari’s Share menu and choose **Add to Home Screen**. On Android, use the browser’s install option. You can reopen the cached app and keep logging offline. With cloud sync configured, the app retries sync when the browser reconnects.
+
+## Deploy with a shared logbook
+
+**Anyone who can reach the deployment can read and edit the shared logbook.** Keep private workout and body-weight data out of public deployments.
+
+1. Import the repository into Vercel. [Vercel Git deployment guide](https://vercel.com/docs/git)
+2. Copy your Neon Postgres connection string. [Neon connection guide](https://neon.com/docs/connect/connect-from-any-app)
+3. Set `DATABASE_URL` for the intended Vercel environment and deploy. [Vercel environment variables](https://vercel.com/docs/environment-variables)
+
+The [state endpoint](api/state.js) creates the table on first use and stores one shared logbook per database. On a browser’s first successful sync to an empty database, the app starts a fresh logbook and clears that browser’s existing workout history and weigh-ins for the deployment.
+
+## Development
+
+```sh
+npm test
 ```
 
-The HTML shell lives in `index.html` and the stylesheet in `styles.css`. The modules in `frontend/` own the workout, history, progress, and program editor views, along with calculations and logbook persistence. Run `npm test` for the calculation, sync, and API validation checks.
+Tests cover workout calculations, logbook sync, and API state validation. When changing app files cached by the service worker, bump the cache version in [sw.js](sw.js) and update its asset list for any added or removed files. Close all app tabs and installed windows to let the new worker take over.
 
-During local development, use your browser's service worker bypass or unregister the local worker to load changes on every refresh.
+## License
 
-## Deploy to Vercel + Neon
-
-The app is static except for `api/state.js`, a Vercel Function that stores one shared state record in Neon Postgres.
-
-1. Push this folder to a GitHub repository.
-2. In Vercel, import the repository and add a Neon Postgres integration from **Storage**. Vercel adds `DATABASE_URL` to the project environment.
-3. Deploy with the default settings. Vercel serves the root `index.html` and deploys `api/state.js` automatically.
-4. Optionally run [db/schema.sql](db/schema.sql) in Neon before the first deploy; the API also creates this tiny table on first use.
-
-The first successful connection to an empty database starts a fresh shared logbook. Existing browser history is deliberately not imported.
-
-## Install and offline use
-
-After the first online visit, the app shell is cached for offline gym use. Use your browser's installation controls:
-
-- iPhone/iPad: open the app in Safari, tap **Share**, then **Add to Home Screen**.
-- Android: use the browser menu's **Install** or **Add to Home screen** action.
-
-Test the deployed app on both platforms: install it, save a workout, reopen it, then enable airplane mode and reopen it again. Local storage caches edits made offline and sends them to the shared logbook after reconnection.
-
-When releasing a change to the HTML, stylesheet, modules, manifest, or icons, bump the cache version in `sw.js` and update its precache list for any added or removed assets. The new version activates after all windows using the previous worker close.
-
-## Notes
-
-- The deployed logbook is public read/write: anyone with the app URL can view or change it. Do not store private data there.
-- `localStorage` is an offline cache, not the source of truth after deployment.
-- The first load needs an internet connection. Google Fonts may fall back to system fonts while offline.
-- The frontend uses plain HTML, CSS, and JavaScript modules with no build tooling or framework.
+The project is marked `UNLICENSED` in [package.json](package.json).
