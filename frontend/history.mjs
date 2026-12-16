@@ -47,7 +47,12 @@ export function mountHistory(logbook, onSessionsChanged) {
     }
     el.innerHTML=html;
     el.querySelectorAll('[data-calendar-month]').forEach(function(button){ button.addEventListener('click',function(){ calendarMonth=new Date(year,month+(+button.dataset.calendarMonth),1); calendarSelection=''; renderCalendar(); }); });
-    el.querySelectorAll('[data-calendar-date]').forEach(function(button){ button.addEventListener('click',function(){ calendarSelection=button.dataset.calendarDate; renderCalendar(); }); });
+    el.querySelectorAll('[data-calendar-date]').forEach(function(button){ button.addEventListener('click',function(){
+      const date = button.dataset.calendarDate;
+      calendarSelection = calendarSelection === date ? '' : date;
+      renderCalendar();
+      el.querySelector('[data-calendar-date="'+date+'"]')?.focus({preventScroll:true});
+    }); });
     el.querySelectorAll('[data-calendar-edit]').forEach(function(button){ button.addEventListener('click',function(){ openLogEditor(+button.dataset.calendarEdit); }); });
   }
   function renderHistory(){
