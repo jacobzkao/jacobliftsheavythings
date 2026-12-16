@@ -6,7 +6,7 @@
   "scripts": {
     "start": "npx --yes serve . -l 5173",
     "dev": "npx --yes serve . -l 5173",
-    "test": "node test-volume.js && node test-state.js"
+    "test": "node test-volume.mjs && node test-state.js && node --test test-logbook.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2"
