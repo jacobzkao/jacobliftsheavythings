@@ -258,7 +258,7 @@
   .set-n{ font-family:'Jost',sans-serif; font-weight:400; font-size:14px; color:var(--muted); text-align:center; }
   .set-row input[type="text"]{
     width:100%; background:none; color:var(--ink); border:none; border-bottom:1.5px solid var(--line);
-    padding:9px 2px; font-size:15px; font-variant-numeric:tabular-nums; min-height:42px; border-radius:0;
+    padding:9px 2px; font-variant-numeric:tabular-nums; min-height:42px; border-radius:0;
   }
   .set-row input[type="text"]:focus{ outline:none; border-bottom-color:var(--ink); }
   .set-row input::placeholder{ color:var(--muted); opacity:0.65; font-size:13px; }
@@ -335,11 +335,11 @@
   .ord button:disabled{ opacity:0.25; }
   .ord button:active:not(:disabled){ background:var(--fill-soft); }
   .ed-main{ flex:1; min-width:0; }
-  .ed-name{ font-size:14px; font-weight:500; }
+  .ed-name{ font-weight:500; }
   .ed-sub{ font-size:11.5px; color:var(--muted); margin-top:2px; }
   .ed-input{ width:100%; background:none; color:var(--ink); border:0; border-bottom:1.4px solid var(--line); border-radius:0; padding:4px 1px; font:inherit; }
   .ed-input:focus{ outline:none; border-bottom-color:var(--ink); }
-  .ed-reps{ width:78px; font-size:11.5px; color:var(--muted); }
+  .ed-reps{ width:78px; color:var(--muted); }
   .ed-acts{ display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap; }
   .txt-btn{ background:none; border:none; padding:9px 2px; font-size:12px; letter-spacing:0.04em; cursor:pointer; text-decoration:underline; text-underline-offset:3px; min-height:38px; }
   .txt-btn.accent{ color:var(--muted); }
@@ -357,7 +357,7 @@
   .swapbox[hidden]{ display:none; }
   .swapbox select, .swapbox input[type="text"]{
     width:100%; background:var(--paper); color:var(--ink); border:1.4px solid var(--line);
-    border-radius:10px; padding:10px 9px; font-size:14px; min-height:44px;
+    border-radius:10px; padding:10px 9px; min-height:44px;
   }
   .ed-foot{ text-align:center; margin:18px 0 22px; }
   .ed-timer{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; font-size:12px; color:var(--muted); }
@@ -368,6 +368,12 @@
   .muscle-pick summary{ cursor:pointer; color:var(--muted); }
   .muscle-options{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .muscle-options label{ display:flex; align-items:center; gap:4px; padding:4px 7px; border:1px solid var(--line); border-radius:999px; }
+
+  /* iOS Safari can zoom when a field's text is smaller than 16px. */
+  .weight-form input, .progress-select, .set-row input[type="text"], .exercise-note,
+  .log-date, .ed-input, .swapbox select, .swapbox input[type="text"], .ed-timer input{
+    font-size:16px;
+  }
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
