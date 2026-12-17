@@ -3,11 +3,61 @@ import { esc } from './html.mjs';
 
 export function mountProgress(logbook) {
   /* ---------- progress charts ---------- */
-  var progressPage=document.getElementById('progressPage'), weightPage=document.getElementById('weightPage'), weightEditPage=document.getElementById('weightEditPage'), weightEditingId=null, progressChoice='__overall__', progressRange='12w', progressPoint=0;
-  const weightRanges = document.getElementById('weightRanges');
-  let weightRange = '12w';
+  var progressPage=document.getElementById('progressPage'), weightPage=document.getElementById('weightPage'), weightEditPage=document.getElementById('weightEditPage'), weightEditingId=null, progressChoice='__overall__', progressPoint=0;
+  const strengthWindow = mountChartWindow('progressDates', 'progressRanges', renderProgress);
+  const weightWindow = mountChartWindow('weightDates', 'weightRanges', renderWeight);
   function progressFormat(value){ return Math.round(value*10)/10; }
   function progressDate(date){ return new Date(date).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }
+  function mountChartWindow(datesId, rangesId, render){
+    const group = document.getElementById(datesId);
+    const ranges = document.getElementById(rangesId);
+    const [from, to] = group.querySelectorAll('select');
+    let preset = '12w';
+    let start, end;
+    group.addEventListener('change', () => {
+      start = from.value === '' ? undefined : Number(from.value);
+      end = to.value === '' ? undefined : Number(to.value);
+      preset = null;
+      render();
+    });
+    ranges.addEventListener('click', event => {
+      if (!event.target.dataset.range) return;
+      preset = event.target.dataset.range;
+      render();
+    });
+
+    return function(points){
+      const days = points.map(point => new Date(point.date).setHours(0,0,0,0));
+      const dates = [...new Set(days)];
+      group.hidden = !dates.length;
+      ranges.querySelectorAll('button').forEach(button => {
+        const active = button.dataset.range === preset;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', active);
+      });
+      const presetPoints = preset ? rangeProgressPoints(points, preset) : null;
+      if (presetPoints) {
+        start = days[points.length-presetPoints.length];
+        end = presetPoints.length ? dates[dates.length-1] : undefined;
+      } else {
+        if (!dates.includes(start)) start = dates[0];
+        if (!dates.includes(end)) end = dates[dates.length-1];
+      }
+      function setOptions(select, choices, selected){
+        select.replaceChildren(...choices.map(date => new Option(progressDate(date), date)));
+        if (selected === undefined && choices.length) {
+          const placeholder = new Option('Select date', '');
+          placeholder.disabled = true;
+          select.prepend(placeholder);
+        }
+        select.value = selected ?? '';
+        select.disabled = choices.length === 0 || (choices.length === 1 && selected !== undefined);
+      }
+      setOptions(from, end === undefined ? dates : dates.filter(date => date <= end), start);
+      setOptions(to, start === undefined ? dates : dates.filter(date => date >= start), end);
+      return presetPoints ?? points.filter((point, i) => days[i] >= start && days[i] <= end);
+    };
+  }
   function allProgressGroups(){
     var groups=progressGroups(logbook.loadSessions()), seen={};
     groups.forEach(function(group){ seen[group.key]=1; });
@@ -80,9 +130,10 @@ export function mountProgress(logbook) {
     });
   }
   function renderProgressPreview(){
-    var overall=overallProgress(progressGroups(logbook.loadSessions())), points=overall.points.slice(-12), score=document.getElementById('progressScore'), change=document.getElementById('progressChange');
+    var overall=overallProgress(progressGroups(logbook.loadSessions())), score=document.getElementById('progressScore'), change=document.getElementById('progressChange');
+    const points = overall.points.slice(-12);
     if(!points.length){ score.textContent='—'; change.textContent='log weighted sets to begin'; document.getElementById('progressPreviewChart').innerHTML='<div class="chart-empty">your trend will appear here</div>'; return; }
-    var current=points[points.length-1].value, delta=current-100;
+    var current=overall.points[overall.points.length-1].value, delta=current-100;
     score.textContent=progressFormat(current)+' index';
     change.textContent=(delta>=0?'+':'')+progressFormat(delta)+'% from baseline';
     drawProgressChart(document.getElementById('progressPreviewChart'),points,[{average:true,values:points.map(function(point){ return {value:point.value}; })}],'index',true);
@@ -96,7 +147,7 @@ export function mountProgress(logbook) {
     if (!weightPage.hidden) renderWeightChart(entries, points);
   }
   function renderWeightChart(entries, points){
-    const visible = rangeProgressPoints(points, weightRange);
+    const visible = weightWindow(points);
     const latest = entries[entries.length-1];
     const detail = document.getElementById('weightPointDetail');
     function signed(value){
@@ -108,11 +159,6 @@ export function mountProgress(logbook) {
       detail.hidden = !point;
       detail.innerHTML = point ? '<div class="point-date">'+progressDate(point.date)+'</div><div class="point-row"><span>body weight</span><strong>'+progressFormat(point.value)+' lb</strong></div>' : '';
     }
-    weightRanges.querySelectorAll('button').forEach(button => {
-      const active = button.dataset.range === weightRange;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', active);
-    });
     const trend = visible.length>1 ? signed(visible[visible.length-1].value-visible[0].value)+' lb' : '—';
     const baseline = latest ? signed((latest.weight-entries[0].weight)/entries[0].weight*100)+'%' : '—';
     document.getElementById('weightStats').innerHTML =
@@ -193,10 +239,9 @@ export function mountProgress(logbook) {
       var label=group.name+' · '+(group.day ? logbook.dayLabel(group.day) : 'Unassigned day');
       return '<option value="'+esc(group.key)+'"'+(group.key===progressChoice?' selected':'')+'>'+esc(label)+'</option>';
     }).join('');
-    document.querySelectorAll('#progressRanges button').forEach(function(button){ button.classList.toggle('active',button.dataset.range===progressRange); });
     var stats=document.getElementById('progressStats'), chart=document.getElementById('progressChart'), legend=document.getElementById('progressLegend');
     if(progressChoice==='__overall__'){
-      visibleProgressModel=overallProgress(groups); visibleProgressPoints=rangeProgressPoints(visibleProgressModel.points,progressRange);
+      visibleProgressModel=overallProgress(groups); visibleProgressPoints=strengthWindow(visibleProgressModel.points);
       var current=visibleProgressPoints[visibleProgressPoints.length-1], delta=current?current.value-100:0;
       stats.innerHTML=current?'<div class="progress-stat"><strong>'+progressFormat(current.value)+'</strong><span>weight index</span></div><div class="progress-stat"><strong>'+(delta>=0?'+':'')+progressFormat(delta)+'%</strong><span>from baseline</span></div><div class="progress-stat"><strong>'+current.count+'</strong><span>exercises</span></div>':'';
       progressPoint=Math.max(0,visibleProgressPoints.length-1);
@@ -204,7 +249,7 @@ export function mountProgress(logbook) {
       legend.innerHTML='<span class="avg"><i></i>overall weight index</span>';
     } else {
       var group=groups.filter(function(item){ return item.key===progressChoice; })[0];
-      visibleProgressModel=exerciseProgress(group); visibleProgressPoints=rangeProgressPoints(visibleProgressModel.points,progressRange);
+      visibleProgressModel=exerciseProgress(group); visibleProgressPoints=strengthWindow(visibleProgressModel.points);
       var latest=visibleProgressPoints[visibleProgressPoints.length-1], first=visibleProgressModel.points[0], unit=visibleProgressModel.mode==='reps'?'reps':'lb';
       stats.innerHTML=latest?'<div class="progress-stat"><strong>'+progressFormat(latest.average)+' '+unit+'</strong><span>current average</span></div><div class="progress-stat"><strong>'+(latest.average-first.average>=0?'+':'')+progressFormat(latest.average-first.average)+' '+unit+'</strong><span>from first log</span></div><div class="progress-stat"><strong>'+visibleProgressModel.points.length+'</strong><span>sessions</span></div>':'';
       var series=visibleProgressPoints.length?exerciseChartSeries(visibleProgressModel,visibleProgressPoints):[];
@@ -218,9 +263,7 @@ export function mountProgress(logbook) {
   document.getElementById('openProgress').addEventListener('click',function(){ progressPage.hidden=false; document.body.style.overflow='hidden'; renderProgress(); document.getElementById('closeProgress').focus(); });
   document.getElementById('closeProgress').addEventListener('click',function(){ progressPage.hidden=true; document.body.style.overflow=''; document.getElementById('openProgress').focus(); });
   document.getElementById('progressExercise').addEventListener('change',function(event){ progressChoice=event.target.value; renderProgress(); });
-  document.getElementById('progressRanges').addEventListener('click',function(event){ if(event.target.dataset.range){ progressRange=event.target.dataset.range; renderProgress(); } });
   document.addEventListener('keydown',function(event){ if(event.key==='Escape' && !progressPage.hidden) document.getElementById('closeProgress').click(); });
-  weightRanges.addEventListener('click',function(event){ if(event.target.dataset.range){ weightRange=event.target.dataset.range; renderWeight(); } });
   document.getElementById('openWeight').addEventListener('click',function(){ weightPage.hidden=false; document.body.style.overflow='hidden'; renderWeight(); renderWeightModule(); document.getElementById('closeWeight').focus(); });
   document.getElementById('closeWeight').addEventListener('click',function(){ weightPage.hidden=true; document.body.style.overflow=''; document.getElementById('openWeight').focus(); logbook.flushPendingRemote(); });
   document.addEventListener('keydown',function(event){ if(event.key==='Escape' && !weightPage.hidden && weightEditPage.hidden) document.getElementById('closeWeight').click(); });

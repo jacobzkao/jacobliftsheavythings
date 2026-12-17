@@ -12,11 +12,20 @@ export function mountHistory(logbook, onSessionsChanged) {
     return new Date(date).toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric'});
   }
 
+  function requestWorkoutDelete(session){
+    if(!session) return;
+    workoutToDelete = session.id;
+    deleteWorkoutDetails.textContent = (session.label || 'Workout') + ' · ' + historyDate(session.date);
+    deleteWorkout.showModal();
+  }
+
   document.getElementById('confirmWorkoutDelete').addEventListener('click', function(){
     if(!deleteWorkout.open) return;
-    const sessions = logbook.loadSessions();
-    const remaining = sessions.filter(session => session.id !== workoutToDelete);
+    const id = workoutToDelete;
     deleteWorkout.close();
+    if(!logEditor.hidden) closeLogEditor();
+    const sessions = logbook.loadSessions();
+    const remaining = sessions.filter(session => session.id !== id);
     if(remaining.length === sessions.length) return;
     logbook.saveSessions(remaining);
     onSessionsChanged();
@@ -69,11 +78,7 @@ export function mountHistory(logbook, onSessionsChanged) {
     el.innerHTML=html;
     el.querySelectorAll('.hist-del').forEach(function(b){
       b.addEventListener('click', function(){
-        const session = all.find(entry => String(entry.id) === b.dataset.id);
-        if(!session) return;
-        workoutToDelete = session.id;
-        deleteWorkoutDetails.textContent = (session.label || 'Workout') + ' · ' + historyDate(session.date);
-        deleteWorkout.showModal();
+        requestWorkoutDelete(all.find(entry => String(entry.id) === b.dataset.id));
       });
     });
     el.querySelectorAll('.hist-main').forEach(function(b){ b.addEventListener('click', function(){ openLogEditor(+b.dataset.id); }); });
@@ -82,6 +87,7 @@ export function mountHistory(logbook, onSessionsChanged) {
   /* ---------- historical log editor ---------- */
   var logEditor=document.getElementById('logEditor'), logEditorInner=document.getElementById('logEditorInner'), logSessionId=null;
   function logSession(){ return logbook.loadSessions().filter(function(session){ return session.id===logSessionId; })[0]; }
+  document.getElementById('deleteFromLogEditor').addEventListener('click', function(){ requestWorkoutDelete(logSession()); });
   function saveLogChange(change){
     var sessions=updateSession(logbook.loadSessions(), logSessionId, change);
     logbook.saveSessions(sessions); onSessionsChanged();
