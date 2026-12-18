@@ -18,6 +18,11 @@ function fmtD(date) {
   return date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
 }
 
+function hasWorkoutData(exercises = []){
+  return exercises.some(({note, sets}) => String(note ?? '').trim() || sets?.some(set =>
+    String(set?.w ?? '').trim() || String(set?.r ?? '').trim()));
+}
+
 export function mountWorkouts(logbook, onSessionsChanged) {
   let activeDay = logbook.dayKeys.includes('A') ? 'A' : logbook.dayKeys[0];
   let openIdx = null;
@@ -142,7 +147,14 @@ export function mountWorkouts(logbook, onSessionsChanged) {
     renderTabs(); renderDay();
   }
   function finishWorkout(){
-    const nextDay = nextDayAfter(logbook.dayKeys, logbook.activeWorkout.day);
+    const { activeWorkout } = logbook;
+    const nextDay = nextDayAfter(logbook.dayKeys, activeWorkout.day);
+    const sessions = logbook.loadSessions();
+    const remaining = sessions.filter(session => session.id !== activeWorkout.id || hasWorkoutData(session.exercises));
+    if(remaining.length !== sessions.length){
+      logbook.saveSessions(remaining);
+      onSessionsChanged();
+    }
     logbook.saveActiveWorkout(null);
     logbook.saveNextDay(nextDay);
     renderTabs();
@@ -152,13 +164,22 @@ export function mountWorkouts(logbook, onSessionsChanged) {
   function saveSession(){
     const { activeWorkout } = logbook;
     if(!activeWorkout) return;
-    var day=activeWorkout.day, list=activeWorkout.exercises, d=activeWorkout.rows, all=logbook.loadSessions();
-    var entry=all.filter(function(session){return session.id===activeWorkout.id;})[0];
-    if(!entry){ entry={id:activeWorkout.id, day:day, label:activeWorkout.label, date:activeWorkout.date, exercises:[]}; all.unshift(entry); }
-    entry.exercises=list.map(function(ex,i){ return {name:ex.name, chest:ex.chest, sets:d[i].map(function(r){ return {w:r.w, r:r.r}; }), note:activeWorkout.notes&&activeWorkout.notes[i]||''}; });
-    logbook.saveSessions(all);
+    const { id, day, label, date, rows, notes } = activeWorkout;
+    const exercises = activeWorkout.exercises.map((ex, i) => ({
+      name: ex.name, chest: ex.chest, sets: rows[i].map(({w, r}) => ({w, r})), note: notes?.[i] || ''
+    }));
+    const sessions = logbook.loadSessions();
+    const index = sessions.findIndex(session => session.id === id);
+    const hasData = hasWorkoutData(exercises);
+    if(hasData){
+      if(index < 0) sessions.unshift({id, day, label, date, exercises});
+      else sessions[index].exercises = exercises;
+    } else if(index >= 0){
+      sessions.splice(index, 1);
+    }
+    if(hasData || index >= 0) logbook.saveSessions(sessions);
     logbook.saveActiveWorkout(activeWorkout);
-    onSessionsChanged();
+    if(hasData || index >= 0) onSessionsChanged();
   }
 
   /* ---------- sheet ---------- */
