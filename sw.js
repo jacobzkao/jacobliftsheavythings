@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'chest-priority-log-v';
 // ponytail: shortcut: bump the version on shell changes, generate the precache list if the app adds a build step.
-const CACHE = CACHE_PREFIX + '17';
+const CACHE = CACHE_PREFIX + '19';
 const INDEX = '/index.html';
 const APP_SHELL = [
   INDEX,

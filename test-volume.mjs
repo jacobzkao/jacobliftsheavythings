@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  calendarDateKey, calendarSessionGroups, exerciseProgress, lastTime, latestWeight,
+  calendarDateKey, calendarSessionGroups, exerciseProgress, lastTime, latestWeight, muscleOverlap,
   nextDayAfter, overallProgress, progressGroups, sessionDateForInput,
   sessionSets, sortedWeightEntries, startOfWeek, updateSession, updateWeight, weekEnd,
-  weeklySets, weeklySetTarget, weightValue
+  swapHistory, weeklySets, weeklySetTarget, weightValue
 } from './frontend/calculations.mjs';
 
 assert.equal(sessionSets({ exercises: [{ sets: [{}, {}] }, { sets: [{}] }] }), 0);
@@ -101,6 +101,26 @@ const priorSessions = [
 assert.equal(lastTime(priorSessions, activeWorkout, 'A', 'Bench').note, 'latest cue', 'previous notes use the latest earlier session on the same day');
 assert.deepEqual(lastTime(priorSessions, activeWorkout, 'B', 'Bench').sets, [{w:'65'}], 'prior sets use the selected program day');
 assert.equal(lastTime(priorSessions, activeWorkout, 'C', 'Bench'), null, 'no prior entry is shown for an unlogged day');
+
+const olderSwaps = [
+  {id:11,day:'A',date:'2026-01-05',exercises:[{name:'Extensions',sets:[{w:'50',r:'8'},{w:'40',r:'12'}]}, {name:'Dips',sets:[{r:'12'}]}]},
+  {id:12,day:'B',date:'2026-01-10',exercises:[{name:' extensions ',sets:[{w:'45',r:'15'}]}, {name:'Dips',sets:[{r:'8'}]}]},
+  {id:13,day:'C',date:'2026-01-12',exercises:[{name:'Extensions',sets:[{w:'50',r:'9'},{w:'40',r:'10'}]}, {name:'Never logged',sets:[{}]}]},
+  {id:3,day:'A',date:'2026-01-19',exercises:[{name:'Extensions',sets:[{w:'99',r:'9'}],swapped:true}]}
+];
+let swaps = swapHistory(olderSwaps, activeWorkout);
+assert.deepEqual(swaps.get('extensions').previous.sets, [{w:'50',r:'9'},{w:'40',r:'10'}]);
+assert.deepEqual(swaps.get('dips').previous.sets, [{r:'12'}]);
+assert.equal(swaps.has('never logged'), false);
+swaps = swapHistory(olderSwaps.concat(
+  {id:14,day:'A',date:'2026-01-14',exercises:[{name:'Extensions',sets:[{w:'45',r:'10'}],swapped:true}]},
+  {id:15,day:'B',date:'2026-01-16',exercises:[{name:'Extensions',sets:[{w:'35',r:'8'}],swapped:true}]},
+  {id:16,day:'A',date:'2026-01-18',exercises:[{name:'Extensions',sets:[{}],note:'No sets',swapped:true}]}
+), activeWorkout);
+assert.deepEqual(swaps.get('extensions').previous.sets, [{w:'35',r:'8'}]);
+const pushdown = {primary:['triceps'],secondary:[]};
+assert.deepEqual(muscleOverlap(pushdown, {primary:['triceps'],secondary:['triceps']}), {count:1,primary:1});
+assert.deepEqual(muscleOverlap(pushdown, {primary:['chest'],secondary:['triceps']}), {count:1,primary:0});
 
 const calendarSessions = calendarSessionGroups([
   { id: 1, date: '2026-01-05T12:00:00' },

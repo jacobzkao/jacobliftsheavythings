@@ -37,6 +37,57 @@ export function lastTime(sessions, activeWorkout, day, name){
   return latest;
 }
 
+export function exerciseNameKey(name){
+  return String(name ?? '').trim().toLowerCase();
+}
+
+export function swapHistory(sessions, activeWorkout){
+  const cutoff = new Date(activeWorkout.date).getTime();
+  const history = new Map();
+  for (const session of sessions){
+    const time = new Date(session.date).getTime();
+    if (session.id === activeWorkout.id || !(time < cutoff)) continue;
+    for (const exercise of session.exercises || []){
+      if (typeof exercise?.name !== 'string') continue;
+      const key = exerciseNameKey(exercise.name);
+      const sets = Array.isArray(exercise.sets) ? exercise.sets : [];
+      const hasSets = sets.some(setComplete);
+      if (!key || (!hasSets && !String(exercise.note ?? '').trim())) continue;
+
+      let weight = 0, reps = 0;
+      for (const set of sets){
+        const w = progressNumber(set?.w) || 0, r = progressNumber(set?.r) || 0;
+        if (w > weight || (w === weight && r > reps)){
+          weight = w;
+          reps = r;
+        }
+      }
+      // A logged swap takes precedence over the strongest regular session.
+      const rank = hasSets ? (exercise.swapped === true ? 2 : 1) : 0;
+      const entry = history.get(key) || {};
+      const previous = entry.previous;
+      const strength = previous && rank === 1 ? weight - previous.weight || reps - previous.reps : 0;
+      if (!previous || (rank - previous.rank || strength || time - previous.time) > 0){
+        entry.previous = { sets, note: exercise.note, rank, weight, reps, time };
+      }
+      if (!entry.latest || time > entry.latest.time) entry.latest = { exercise, time };
+      if (typeof exercise.repRange === 'string' && (!entry.targets || time > entry.targets.time)){
+        entry.targets = { exercise, time };
+      }
+      history.set(key, entry);
+    }
+  }
+  return history;
+}
+
+export function muscleOverlap(exercise, replacement){
+  const muscles = new Set([...(exercise.primary || []), ...(exercise.secondary || [])]);
+  const candidates = new Set([...(replacement.primary || []), ...(replacement.secondary || [])]);
+  const shared = [...candidates].filter(muscle => muscles.has(muscle));
+  const primary = shared.filter(muscle => exercise.primary?.includes(muscle) && replacement.primary?.includes(muscle));
+  return { count: shared.length, primary: primary.length };
+}
+
 export function updateSession(sessions, id, change){
   return sessions.map(function(session){ if(session.id===id) change(session); return session; });
 }
@@ -64,7 +115,7 @@ export function sessionDateForInput(value, existing){
 /* ---------- progress data ---------- */
 function progressNumber(value){ var n=Number(value); return isFinite(n) && n>0 ? n : null; }
 export function progressKey(day, name){
-  var normalized=String(name||'').trim().toLowerCase();
+  var normalized=exerciseNameKey(name || '');
   return normalized ? JSON.stringify([day||null,normalized]) : '';
 }
 export function progressGroups(sessions){

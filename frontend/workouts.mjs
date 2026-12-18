@@ -1,7 +1,7 @@
 import { activeMap, figurePair, MUSCLE_LABELS as LABELS } from './body-map.mjs';
-import { lastTime, nextDayAfter, setComplete, startOfWeek, weekEnd, weeklySets, weeklySetTarget } from './calculations.mjs';
+import { exerciseNameKey, lastTime, muscleOverlap, nextDayAfter, setComplete, startOfWeek, swapHistory, weekEnd, weeklySets, weeklySetTarget } from './calculations.mjs';
 import { esc } from './html.mjs';
-import { clone } from './program.mjs';
+import { clone, DEFAULT_PROGRAM } from './program.mjs';
 
 export function buildDayTabs(el, logbook, selectedDay, onPick){
   el.innerHTML='';
@@ -21,6 +21,10 @@ function fmtD(date) {
 function hasWorkoutData(exercises = []){
   return exercises.some(({note, sets}) => String(note ?? '').trim() || sets?.some(set =>
     String(set?.w ?? '').trim() || String(set?.r ?? '').trim()));
+}
+
+function emptyRows(exercise){
+  return Array.from({length:exercise.sets}, () => ({w:'', r:''}));
 }
 
 export function mountWorkouts(logbook, onSessionsChanged) {
@@ -125,7 +129,7 @@ export function mountWorkouts(logbook, onSessionsChanged) {
       html += '<button class="sketch ex-row'+(i%2?' b':'')+'" data-idx="'+i+'">';
       html += '<div class="ex-row-main">';
       html += '<div class="ex-row-name">'+esc(ex.name)+'</div>';
-      html += '<div class="ex-row-meta">'+ex.sets+' × '+ex.repRange+(ex.chest?' &middot; <span class="tagchest">chest</span>':'')+'</div>';
+      html += '<div class="ex-row-meta">'+ex.sets+' × '+esc(ex.repRange)+(ex.chest?' &middot; <span class="tagchest">chest</span>':'')+'</div>';
       html += '<div class="dots">';
       for(var s=0;s<ex.sets;s++){ html += '<span class="dot'+(s<doneCount?' on':'')+'"></span>'; }
       html += '</div></div>';
@@ -143,7 +147,7 @@ export function mountWorkouts(logbook, onSessionsChanged) {
 
   function startWorkout(){
     var list=clone(logbook.program[activeDay]);
-    logbook.saveActiveWorkout({id:Date.now(),day:activeDay,label:logbook.dayLabel(activeDay),date:new Date().toISOString(),exercises:list,rows:list.map(function(ex){ return Array.from({length:ex.sets},function(){return {w:'',r:''};}); }),notes:list.map(function(){ return ''; })});
+    logbook.saveActiveWorkout({id:Date.now(),day:activeDay,label:logbook.dayLabel(activeDay),date:new Date().toISOString(),exercises:list,rows:list.map(emptyRows),notes:list.map(function(){ return ''; })});
     renderTabs(); renderDay();
   }
   function finishWorkout(){
@@ -166,7 +170,9 @@ export function mountWorkouts(logbook, onSessionsChanged) {
     if(!activeWorkout) return;
     const { id, day, label, date, rows, notes } = activeWorkout;
     const exercises = activeWorkout.exercises.map((ex, i) => ({
-      name: ex.name, chest: ex.chest, sets: rows[i].map(({w, r}) => ({w, r})), note: notes?.[i] || ''
+      name: ex.name, chest: ex.chest, sets: rows[i].map(({w, r}) => ({w, r})), note: notes?.[i] || '',
+      repRange: ex.repRange, rest: ex.rest, primary: ex.primary, secondary: ex.secondary,
+      ...(ex.swapped && {swapped: true})
     }));
     const sessions = logbook.loadSessions();
     const index = sessions.findIndex(session => session.id === id);
@@ -198,20 +204,119 @@ export function mountWorkouts(logbook, onSessionsChanged) {
     logbook.flushPendingRemote();
   }
 
+  function canSwap(workout, index){
+    return !hasWorkoutData([{sets: workout.rows[index], note: workout.notes?.[index]}]);
+  }
+
+  function openSwapPicker(dialog, workout, index){
+    const current = workout.exercises[index];
+    const inWorkout = new Set(workout.exercises.map(ex => exerciseNameKey(ex.name)));
+    const templates = [
+      ...(logbook.program[workout.day] || []),
+      ...Object.values(logbook.program).flat(),
+      ...Object.values(logbook.removedDays).filter(day => !day.recovered).flatMap(day => day.exercises)
+    ];
+    const defaults = Object.values(DEFAULT_PROGRAM).flat();
+    function replacementFor(name, logged, targets){
+      const key = exerciseNameKey(name);
+      const template = templates.find(ex => exerciseNameKey(ex.name) === key)
+        || targets || defaults.find(ex => exerciseNameKey(ex.name) === key);
+      const plannedSets = template?.sets ?? logged?.sets?.length;
+      const sets = Array.isArray(plannedSets) ? plannedSets.length : plannedSets;
+      return {
+        id: current.id, name: template?.name || name, chest: Boolean(template?.chest ?? logged?.chest),
+        sets: Number.isInteger(sets) && sets > 0 ? sets : current.sets,
+        repRange: template?.repRange ?? current.repRange,
+        rest: Number.isFinite(template?.rest) ? template.rest : current.rest,
+        primary: Array.isArray(template?.primary) ? template.primary : [],
+        secondary: Array.isArray(template?.secondary) ? template.secondary : [], swapped: true
+      };
+    }
+    const choices = [];
+    for (const [key, {latest, targets}] of swapHistory(logbook.loadSessions(), workout)){
+      if (inWorkout.has(key)) continue;
+      const logged = latest.exercise;
+      const replacement = replacementFor(logged.name.trim(), logged, targets?.exercise);
+      choices.push({key, replacement, ...muscleOverlap(current, replacement)});
+    }
+    choices.sort((a, b) => b.count - a.count || b.primary - a.primary || a.replacement.name.localeCompare(b.replacement.name));
+
+    const searchForm = dialog.querySelector('.swap-search');
+    const search = searchForm.querySelector('input');
+    const addButton = searchForm.querySelector('button');
+    const results = dialog.querySelector('.swap-results');
+    const status = dialog.querySelector('[role="status"]');
+    function applyReplacement(replacement){
+      if (logbook.activeWorkout !== workout || index !== openIdx || !canSwap(workout, index)){
+        dialog.close();
+        return;
+      }
+      workout.exercises[index] = replacement;
+      workout.rows[index] = emptyRows(replacement);
+      workout.notes[index] = '';
+      saveSession();
+      dialog.close();
+      renderSheet();
+      document.getElementById('sheetTitle').focus();
+    }
+    function renderResults(){
+      const queryKey = exerciseNameKey(search.value);
+      const query = queryKey.split(/\s+/);
+      results.replaceChildren();
+      for (const {key, replacement, count} of choices){
+        if (!query.every(word => key.includes(word))) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'hist-main swap-choice';
+        button.textContent = replacement.name;
+        if (count){
+          const match = document.createElement('span');
+          match.textContent = `${count} shared muscle ${count === 1 ? 'group' : 'groups'}`;
+          button.append(match);
+        }
+        button.addEventListener('click', () => applyReplacement(replacement));
+        results.append(button);
+      }
+      const matches = results.childElementCount;
+      const alreadyInWorkout = inWorkout.has(queryKey);
+      addButton.hidden = Boolean(matches || !queryKey || alreadyInWorkout);
+      status.textContent = matches ? `${matches} ${matches === 1 ? 'exercise' : 'exercises'}`
+        : alreadyInWorkout ? 'This exercise is already in the workout.'
+        : queryKey ? 'No exercises match your search.' : 'Type a name to add an exercise for this workout.';
+    }
+    search.value = '';
+    search.oninput = renderResults;
+    searchForm.onsubmit = event => {
+      event.preventDefault();
+      renderResults();
+      if (!addButton.hidden) applyReplacement(replacementFor(search.value.trim()));
+    };
+    renderResults();
+    dialog.showModal();
+  }
+
   function renderSheet(){
     const { activeWorkout } = logbook;
     var day=activeWorkout.day, list=activeWorkout.exercises, ex=list[openIdx], d=activeWorkout.rows[openIdx], notes=activeWorkout.notes||(activeWorkout.notes=[]), note=notes[openIdx]||'';
     var html='';
     html += '<div class="sheet-top"><button class="icon-btn" id="sheetBack" aria-label="Back">&larr;</button>';
-    html += '<div class="sheet-title">'+esc(ex.name)+'</div></div>';
+    html += '<div class="sheet-title" id="sheetTitle" tabindex="-1">'+esc(ex.name)+'</div>';
+    html += '<button type="button" class="txt-btn" id="swapExercise">Swap exercise</button></div>';
+    html += '<dialog class="exercise-swap" aria-labelledby="swapTitle"><div class="sheet-top">';
+    html += '<h2 id="swapTitle">Swap exercise</h2><form method="dialog"><button class="txt-btn">Cancel</button></form></div>';
+    html += '<form class="swap-search"><label class="swapbox"><span class="vol-label">Search or enter an exercise name</span><input type="text" autofocus></label>';
+    html += '<div class="swap-status" role="status"></div><button type="submit" class="pill" hidden>Add exercise</button></form>';
+    html += '<div class="swap-results"></div></dialog>';
     html += '<div class="sheet-figs">'+figurePair(activeMap(ex.primary, ex.secondary))+'</div>';
 
     html += '<div class="chips">';
-    (ex.primary||[]).forEach(function(r){ html += '<span class="chip solid">'+(LABELS[r]||r)+'</span>'; });
-    (ex.secondary||[]).forEach(function(r){ html += '<span class="chip">'+(LABELS[r]||r)+'</span>'; });
+    (ex.primary||[]).forEach(function(r){ html += '<span class="chip solid">'+esc(LABELS[r]||r)+'</span>'; });
+    (ex.secondary||[]).forEach(function(r){ html += '<span class="chip">'+esc(LABELS[r]||r)+'</span>'; });
     html += '</div>';
-    var lt = lastTime(logbook.loadSessions(), activeWorkout, day, ex.name);
-    html += '<div class="sheet-reps">'+ex.repRange+' reps</div>';
+    const sessions = logbook.loadSessions();
+    var lt = ex.swapped ? swapHistory(sessions, activeWorkout).get(exerciseNameKey(ex.name))?.previous
+      : lastTime(sessions, activeWorkout, day, ex.name);
+    html += '<div class="sheet-reps">'+esc(ex.repRange)+' reps</div>';
     html += '<div class="sketch sketch-pad">';
     html += '<div class="col-head"><span>n</span><span>weight</span><span>reps</span></div>';
     html += '<div class="set-rows">';
@@ -239,16 +344,28 @@ export function mountWorkouts(logbook, onSessionsChanged) {
     }
     sheetInner.innerHTML=html;
 
+    const swapButton = document.getElementById('swapExercise');
+    function updateSwapButton(){
+      swapButton.disabled = !canSwap(activeWorkout, openIdx);
+      swapButton.textContent = swapButton.disabled ? 'Swap before logging' : 'Swap exercise';
+    }
+    updateSwapButton();
+    swapButton.addEventListener('click', () => {
+      swapButton.focus();
+      openSwapPicker(sheetInner.querySelector('.exercise-swap'), activeWorkout, openIdx);
+    });
     sheetInner.querySelectorAll('.set-row input').forEach(function(inp){
       inp.addEventListener('input', function(){
         var s=+inp.dataset.set, f=inp.dataset.f;
         logbook.activeWorkout.rows[openIdx][s][f] = inp.value;
         saveSession();
+        updateSwapButton();
       });
     });
     document.getElementById('sheetNote').addEventListener('input', function(event){
       logbook.activeWorkout.notes[openIdx]=event.target.value;
       saveSession();
+      updateSwapButton();
     });
     var restBtn=document.getElementById('sheetRest');
     if(restBtn) restBtn.addEventListener('click', function(){ startRest(ex.name, ex.rest); });
