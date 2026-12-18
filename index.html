@@ -109,9 +109,9 @@
     <label class="vol-label" for="progressExercise">view</label>
     <select class="progress-select" id="progressExercise"></select>
     <div class="range-tabs" id="progressRanges" aria-label="Chart range">
-      <button type="button" data-range="12w" class="active">12 weeks</button>
+      <button type="button" data-range="1m" class="active">1 month</button>
       <button type="button" data-range="6m">6 months</button>
-      <button type="button" data-range="all">all</button>
+      <button type="button" data-range="all">All</button>
     </div>
     <div class="chart-dates" id="progressDates" role="group" aria-label="Strength chart date range" hidden>
       <label class="vol-label">From <select class="progress-select" disabled></select></label>
@@ -130,9 +130,9 @@
   <div class="progress-inner">
     <div class="progress-page-top"><button class="icon-btn" id="closeWeight" aria-label="Back">&larr;</button><h1 id="weightTitle">body weight</h1></div>
     <div class="range-tabs" id="weightRanges" role="group" aria-label="Body weight chart range">
-      <button type="button" data-range="12w" class="active" aria-pressed="true">12 weeks</button>
+      <button type="button" data-range="1m" class="active" aria-pressed="true">1 month</button>
       <button type="button" data-range="6m" aria-pressed="false">6 months</button>
-      <button type="button" data-range="all" aria-pressed="false">all</button>
+      <button type="button" data-range="all" aria-pressed="false">All</button>
     </div>
     <div class="chart-dates" id="weightDates" role="group" aria-label="Body weight chart date range" hidden>
       <label class="vol-label">From <select class="progress-select" disabled></select></label>
@@ -187,6 +187,7 @@
     <div class="tabs" id="edTabs"></div>
     <label class="note-label"><span class="vol-label">Day name</span><input class="ed-input" id="dayName" type="text"></label>
     <div class="ed-acts"><button type="button" class="txt-btn" id="addDay">add day</button><button type="button" class="txt-btn accent" id="removeDay">remove this day</button></div>
+    <details class="muscle-pick" id="removedDays"><summary>removed days</summary><div id="removedDayList"></div></details>
     <div class="ed-timer" id="defaultRest"><label>default rest <input id="defaultRestMinutes" type="number" min="0" max="60" step="1" inputmode="numeric" aria-label="Rest minutes"> min <input id="defaultRestSeconds" type="number" min="0" max="59" step="1" inputmode="numeric" aria-label="Rest seconds"> sec</label></div>
     <div id="edList"></div>
     <button class="pill ghost" id="addExercise">add exercise</button>

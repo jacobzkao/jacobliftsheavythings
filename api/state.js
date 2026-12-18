@@ -13,6 +13,12 @@ function validState(state) {
       && Object.entries(state.dayNames).every(([day, name]) => Object.hasOwn(state.program, day) && Array.isArray(state.program[day])
         && typeof name === 'string' && name.trim() !== '')))
     && (state.nextDay === undefined || (typeof state.nextDay === 'string' && Array.isArray(state.program[state.nextDay])))
+    && (state.removedDays === undefined || (state.removedDays && typeof state.removedDays === 'object' && !Array.isArray(state.removedDays)
+      && Object.entries(state.removedDays).every(([day, entry]) => day && !Object.hasOwn(state.program, day)
+        && entry && typeof entry.name === 'string' && entry.name.trim() !== '' && Array.isArray(entry.exercises)
+        && entry.exercises.every(ex => ex && typeof ex.name === 'string' && typeof ex.repRange === 'string' && Number.isInteger(ex.sets) && ex.sets > 0
+          && [ex.primary, ex.secondary].every(muscles => muscles == null || (Array.isArray(muscles) && muscles.every(muscle => typeof muscle === 'string'))))
+        && (entry.recovered === undefined || typeof entry.recovered === 'boolean'))))
     && Array.isArray(state.sessions)
     && (state.weights === undefined || (Array.isArray(state.weights) && state.weights.every(validWeightEntry)))
     && (state.theme === null || state.theme === 'light' || state.theme === 'dark')

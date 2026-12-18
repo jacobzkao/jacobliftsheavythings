@@ -7,6 +7,7 @@ import { buildDayTabs } from './workouts.mjs';
 export function mountProgramEditor(logbook, workouts) {
   var editor=document.getElementById('editor'), edTabs=document.getElementById('edTabs'), edList=document.getElementById('edList');
   var dayNameInput=document.getElementById('dayName');
+  const removedDays=document.getElementById('removedDays'), removedDayList=document.getElementById('removedDayList');
   var edDay="A", swapOpen=null;
 
   document.getElementById('openEdit').addEventListener('click', function(){
@@ -17,6 +18,7 @@ export function mountProgramEditor(logbook, workouts) {
     document.getElementById('defaultRestMinutes').value=Math.floor(rest/60);
     document.getElementById('defaultRestSeconds').value=rest%60;
     renderEdDay();
+    renderRemovedDays();
   });
   function closeEditor(){
     saveDayName();
@@ -41,13 +43,46 @@ export function mountProgramEditor(logbook, workouts) {
     if(name!==(logbook.dayNames[edDay]||'')){
       if(name) logbook.dayNames[edDay]=name;
       else delete logbook.dayNames[edDay];
-      logbook.saveDayNames();
+      logbook.saveProgram();
     }
     dayNameInput.value=logbook.dayLabel(edDay);
     edTabs.querySelector('.active span').textContent=dayNameInput.value;
   }
   dayNameInput.addEventListener('blur', saveDayName);
   dayNameInput.addEventListener('keydown', function(event){ if(event.key==='Enter' && !event.isComposing) dayNameInput.blur(); });
+
+  function renderRemovedDays(){
+    const expanded = new Set(Array.from(removedDayList.querySelectorAll('details[open]'), item => item.dataset.day));
+    removedDayList.innerHTML = Object.entries(logbook.removedDays).map(([day, {name, exercises, recovered}]) => `
+      <details class="muscle-pick ed-card" data-day="${esc(day)}"${expanded.has(day) ? ' open' : ''}>
+        <summary>${esc(name)}</summary>
+        ${recovered ? '<p>Recovered from the last logged workout. Rep ranges, rest times, and muscle targets use defaults.</p>' : ''}
+        ${exercises.length ? `<ul>${exercises.map(ex => `<li>${esc(ex.name)} · ${esc(ex.sets)} × ${esc(ex.repRange)}</li>`).join('')}</ul>` : '<p>No exercises</p>'}
+        <div class="ed-acts">
+          <button type="button" class="txt-btn" data-restore aria-label="Restore ${esc(name)}">restore</button>
+          <button type="button" class="txt-btn accent" data-delete aria-label="Permanently delete ${esc(name)}">delete permanently</button>
+        </div>
+      </details>`).join('') || '<p>No removed days</p>';
+  }
+  removedDayList.addEventListener('click', function(event){
+    const button = event.target.closest('button');
+    if (!button) return;
+    const day = button.closest('[data-day]').dataset.day;
+    const removed = logbook.removedDays[day];
+    if (!removed) return;
+    if (button.hasAttribute('data-restore')) {
+      saveDayName();
+      if (!logbook.restoreDay(day)) return;
+      edDay = day; workouts.activeDay = day; swapOpen = null;
+      renderEdDay();
+      dayNameInput.focus();
+    } else {
+      if (!window.confirm('Permanently delete the template “'+removed.name+'”? Logged workouts will stay in History.')) return;
+      logbook.deleteRemovedDay(day);
+      removedDays.querySelector('summary').focus();
+    }
+    renderRemovedDays();
+  });
 
   function musclePicker(role, selected, i){
     var html='<details class="muscle-pick"><summary>'+role+' muscles</summary><div class="muscle-options">';
@@ -143,12 +178,12 @@ export function mountProgramEditor(logbook, workouts) {
   }
 
   document.getElementById('resetDay').addEventListener('click', function(){
-    if(!DEFAULT_PROGRAM[edDay]) return;
+    if(!Object.hasOwn(DEFAULT_PROGRAM, edDay)) return;
     logbook.program[edDay]=clone(DEFAULT_PROGRAM[edDay]); logbook.saveProgram(); swapOpen=null; renderEdList(); renderEdTabs();
   });
   document.getElementById('addDay').addEventListener('click', function(){
     saveDayName();
-    var usedDays=logbook.dayKeys.concat(logbook.loadSessions().map(function(session){ return session.day; }));
+    var usedDays=logbook.dayKeys.concat(Object.keys(logbook.removedDays), logbook.loadSessions().map(function(session){ return session.day; }));
     if(logbook.activeWorkout) usedDays.push(logbook.activeWorkout.day);
     var code=65;
     usedDays.forEach(function(day){ if(typeof day==='string' && day) code=Math.max(code,day.charCodeAt(0)+1); });
@@ -160,12 +195,10 @@ export function mountProgramEditor(logbook, workouts) {
   });
   document.getElementById('removeDay').addEventListener('click', function(){
     if(logbook.dayKeys.length===1) return;
-    if(!window.confirm('Remove “'+logbook.dayLabel(edDay)+'” from your program?')) return;
-    var i=logbook.dayKeys.indexOf(edDay); delete logbook.program[edDay]; logbook.dayKeys.splice(i,1);
-    delete logbook.dayNames[edDay]; logbook.saveDayNames();
-    edDay=logbook.dayKeys[Math.max(0,i-1)]; workouts.activeDay=edDay;
-    const nextDay=logbook.dayKeys.includes(logbook.nextDay) ? logbook.nextDay : edDay;
-    logbook.saveProgram(); logbook.saveNextDay(nextDay); swapOpen=null; renderEdDay();
+    saveDayName();
+    if(!window.confirm('Move “'+logbook.dayLabel(edDay)+'” to Removed days?')) return;
+    edDay=logbook.removeDay(edDay); workouts.activeDay=edDay;
+    swapOpen=null; renderEdDay(); renderRemovedDays();
   });
   document.getElementById('addExercise').addEventListener('click', function(){
     logbook.program[edDay].push({id:edDay+'-'+Date.now(), name:'New exercise', chest:false, sets:3, repRange:'8–12', rest:logbook.program[logbook.dayKeys[0]][0] ? logbook.program[logbook.dayKeys[0]][0].rest : 90, primary:[], secondary:[]});
@@ -190,6 +223,7 @@ export function mountProgramEditor(logbook, workouts) {
       if (editor.hidden) return;
       if (!logbook.dayKeys.includes(edDay)) edDay = logbook.dayKeys[0];
       renderEdDay();
+      renderRemovedDays();
     }
   };
 }

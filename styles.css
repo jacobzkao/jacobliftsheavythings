@@ -237,6 +237,7 @@ button.calendar-day{ color:var(--ink); cursor:pointer; }
 .progress-select{ width:100%; min-height:46px; padding:9px 10px; border:1.4px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font:inherit; }
 .chart-dates{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:10px; }
 .chart-dates select{ display:block; margin-top:3px; font-family:inherit; letter-spacing:normal; }
+@media(max-width:480px){ .chart-dates{ grid-template-columns:minmax(0,1fr); } }
 .range-tabs{ display:flex; gap:8px; margin:12px 0; }
 .range-tabs button{ flex:1; min-height:40px; border:1.3px solid var(--line); border-radius:999px; background:none; color:var(--muted); cursor:pointer; }
 .range-tabs button.active{ border-color:var(--ink); color:var(--ink); background:var(--fill-soft); }
@@ -371,6 +372,7 @@ button.calendar-day{ color:var(--ink); cursor:pointer; }
 .ed-timer input:focus{ outline:none; border-bottom-color:var(--ink); }
 .muscle-pick{ margin-top:9px; font-size:12px; }
 .muscle-pick summary{ cursor:pointer; color:var(--muted); }
+#removedDays{ overflow-wrap:anywhere; }
 .muscle-options{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .muscle-options label{ display:flex; align-items:center; gap:4px; padding:4px 7px; border:1px solid var(--line); border-radius:999px; }
 

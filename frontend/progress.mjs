@@ -12,7 +12,7 @@ export function mountProgress(logbook) {
     const group = document.getElementById(datesId);
     const ranges = document.getElementById(rangesId);
     const [from, to] = group.querySelectorAll('select');
-    let preset = '12w';
+    let preset = '1m';
     let start, end;
     group.addEventListener('change', () => {
       start = from.value === '' ? undefined : Number(from.value);
@@ -69,7 +69,7 @@ export function mountProgress(logbook) {
   }
   function rangeProgressPoints(points,range){
     if(range==='all') return points;
-    var days=range==='12w'?84:183, cutoff=Date.now()-days*86400000;
+    var days=range==='1m'?30:183, cutoff=Date.now()-days*86400000;
     return points.filter(function(point){ return new Date(point.date).getTime()>=cutoff; });
   }
   function progressPath(values,x,y){
